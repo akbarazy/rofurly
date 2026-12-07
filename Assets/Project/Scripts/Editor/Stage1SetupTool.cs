@@ -296,9 +296,9 @@ namespace Rofurly.Editor
             }
 
             cc.height = 1.8f;
-            cc.radius = 0.3f;
+            cc.radius = 0.22f;
             cc.center = new Vector3(0f, 0.9f, 0f);
-            cc.skinWidth = 0.03f;
+            cc.skinWidth = 0.02f;
             cc.stepOffset = 0.25f;
             cc.minMoveDistance = 0.001f;
 

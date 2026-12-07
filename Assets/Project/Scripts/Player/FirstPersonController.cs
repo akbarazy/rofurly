@@ -17,8 +17,8 @@ namespace Rofurly.Player
         [SerializeField] private Transform cameraTransform;
 
         [Header("Pergerakan (Skala 1 unit = 1 meter)")]
-        [Tooltip("Kecepatan berjalan dalam meter per detik. 3 m/s terasa pas untuk ruang 3x3 sampai 4x4 m.")]
-        [SerializeField] private float moveSpeed = 3.0f;
+        [Tooltip("Kecepatan berjalan dalam meter per detik. 2.0 m/s terasa nyaman dan natural di dalam kamar 3x3 sampai 4x4 m.")]
+        [SerializeField] private float moveSpeed = 2.0f;
 
         [Tooltip("Percepatan gravitasi standar bumi (-9.81 m/s^2).")]
         [SerializeField] private float gravity = -9.81f;

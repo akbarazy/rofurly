@@ -12,11 +12,22 @@ namespace Rofurly.Core
         public static AppManager Instance { get; private set; }
 
         [Header("Pengaturan Awal")]
-        [Tooltip("State awal saat Play Mode dimulai. Di Tahap 1 kita mulai di Explore agar bisa langsung berjalan.")]
-        [SerializeField] private AppState initialState = AppState.Explore;
+        [Tooltip("State awal saat Play Mode dimulai. Mulai Tahap 2 kita mulai di RoomSelection (Layar Awal).")]
+        [SerializeField] private AppState initialState = AppState.RoomSelection;
+
+        /// <summary>State awal yang dikonfigurasi di Inspector.</summary>
+        public AppState InitialState => initialState;
 
         /// <summary>State aplikasi yang sedang aktif saat ini.</summary>
         public AppState CurrentState { get; private set; }
+
+        /// <summary>
+        /// True tepat pada frame saat kursor baru saja dikunci kembali oleh klik layar,
+        /// agar klik tersebut tidak tidak sengaja memicu tombol UI di belakang reticle.
+        /// </summary>
+        public bool JustRelockedCursorThisFrame => _lastRelockFrame == Time.frameCount;
+
+        private int _lastRelockFrame = -1;
 
         /// <summary>
         /// Event yang otomatis memberi tahu skrip lain setiap kali AppState berubah.
@@ -51,6 +62,7 @@ namespace Rofurly.Core
             }
 
             Instance = this;
+            CurrentState = initialState;
         }
 
         private void Start()
@@ -65,6 +77,7 @@ namespace Rofurly.Core
             if (ShouldLockCursor && Cursor.lockState != CursorLockMode.Locked && Input.GetMouseButtonDown(0))
             {
                 ApplyCursorState(true);
+                _lastRelockFrame = Time.frameCount;
             }
         }
 

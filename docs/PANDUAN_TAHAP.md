@@ -7,15 +7,15 @@ File ini adalah panduan langkah demi langkah untuk Anda. Kita akan mengerjakan p
 ---
 
 ## Tahap 1 — Karakter Bisa Jalan & Nengok (Sudut Pandang Orang Pertama)
-- [ ] Membuat pemain yang bisa berjalan memakai tombol `W A S D` dan mengarahkan pandangan memakai `Mouse`.
-- [ ] Mengatur tinggi kamera setara tinggi mata manusia (~165 cm) dan memberi pembatas tubuh supaya tidak bisa menembus dinding.
-- [ ] Menambahkan titik bidik (**reticle**) di tengah layar.
+- [✅] Membuat pemain yang bisa berjalan memakai tombol `W A S D` dan mengarahkan pandangan memakai `Mouse`.
+- [✅] Mengatur tinggi kamera setara tinggi mata manusia (~165 cm) dan memberi pembatas tubuh supaya tidak bisa menembus dinding.
+- [✅] Menambahkan titik bidik (**reticle**) di tengah layar.
 - **Target selesai:** Saat tekan *Play*, Anda bisa berjalan di lantai uji coba, menengok ke segala arah, dan tertahan saat menabrak dinding.
 
 ## Tahap 2 — Pilihan Ukuran Kamar & Layar Awal (Menu 3D Melayang)
-- [ ] Membuat 3 ukuran kamar sesuai GDD (`3×3 m`, `3×4 m`, dan `4×4 m`) lengkap dengan lantai, dinding, pintu, dan jendela berskala asli.
-- [ ] Membuat **Layar Awal** berupa panel menu 3D melayang di depan pandangan Anda untuk memilih ukuran kamar sebelum masuk ke ruangan.
-- [ ] Membuat titik bidik tengah layar bisa dipakai untuk mengklik tombol di menu melayang tersebut.
+- [✅] Membuat 3 ukuran kamar sesuai GDD (`3×3 m`, `3×4 m`, dan `4×4 m`) lengkap dengan lantai, dinding, pintu, dan jendela berskala asli.
+- [✅] Membuat **Layar Awal** berupa panel menu 3D melayang di depan pandangan Anda untuk memilih ukuran kamar sebelum masuk ke ruangan.
+- [✅] Membuat titik bidik tengah layar bisa dipakai untuk mengklik tombol di menu melayang tersebut.
 - **Target selesai:** Saat tekan *Play*, Anda langsung menghadap menu pilih ukuran kamar; begitu salah satu diklik, Anda langsung masuk ke kamar tersebut.
 
 ## Tahap 3 — Daftar Furnitur, Menu Katalog & Inventory
