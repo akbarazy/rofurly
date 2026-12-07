@@ -149,7 +149,7 @@ namespace Rofurly.UI
                 case AppState.Explore:
                     return "[WASD] Jalan   |   [E] Inventory   |   [Q] Ganti Kamar";
                 case AppState.MenuOpen:
-                    return "[Klik Kiri] Pilih   |   [E] Tutup Menu   |   [Esc] Tutup";
+                    return "[Klik Kiri] Pilih   |   [E] Tutup Menu";
                 case AppState.Placing:
                     return "[R] Putar 90°   |   [Klik Kiri] Taruh   |   [Klik Kanan] Batal";
                 default:

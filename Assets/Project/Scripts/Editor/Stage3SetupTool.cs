@@ -861,7 +861,6 @@ namespace Rofurly.Editor
             menuSo.FindProperty("useOverlayCameraRendering").boolValue = true;
             menuSo.FindProperty("wallObstructionMask").intValue = wallLayer >= 0 ? (1 << wallLayer) : 0;
             menuSo.FindProperty("inventoryToggleKey").intValue = (int)KeyCode.E;
-            menuSo.FindProperty("closeMenuKey").intValue = (int)KeyCode.Escape;
             menuSo.ApplyModifiedPropertiesWithoutUndo();
 
             // 3. Siapkan URP Overlay Camera (WorldUICamera) agar menu 3D tidak pernah terpotong dinding

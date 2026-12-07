@@ -59,10 +59,8 @@ namespace Rofurly.UI
         [SerializeField] private LayerMask wallObstructionMask;
 
         [Header("Tombol Pintas Keyboard")]
-        [Tooltip("Satu-satunya tombol untuk membuka/menutup Menu Inventory (Katalog dibuka dari tombol di dalam Inventory).")]
+        [Tooltip("Satu-satunya tombol untuk membuka dan menutup Menu Inventory/Katalog (toggle).")]
         [SerializeField] private KeyCode inventoryToggleKey = KeyCode.E;
-
-        [SerializeField] private KeyCode closeMenuKey = KeyCode.Escape;
 
         /// <summary>Panel menu yang sedang aktif terbuka saat ini.</summary>
         public WorldMenuType ActiveMenu { get; private set; } = WorldMenuType.None;
@@ -149,8 +147,7 @@ namespace Rofurly.UI
                 return;
             }
 
-            // Menu Inventory hanya dibuka melalui 1 tombol pintas (E);
-            // Menu Katalog hanya dibuka lewat tombol KATALOG di dalam Inventory.
+            // Menu Inventory/Katalog dibuka & ditutup hanya melalui 1 tombol toggle (E).
             if (inventoryToggleKey != KeyCode.None && Input.GetKeyDown(inventoryToggleKey))
             {
                 if (state == AppState.MenuOpen)
@@ -161,12 +158,6 @@ namespace Rofurly.UI
                 {
                     OpenInventory();
                 }
-                return;
-            }
-
-            if (state == AppState.MenuOpen && closeMenuKey != KeyCode.None && Input.GetKeyDown(closeMenuKey))
-            {
-                CloseAllMenus();
             }
         }
 
@@ -211,6 +202,15 @@ namespace Rofurly.UI
             if (menuType == WorldMenuType.None)
             {
                 CloseAllMenus();
+                return;
+            }
+
+            // Kunci penuh: jangan pernah izinkan menu 3D apa pun terbuka saat sedang membawa furnitur (Placing)
+            // atau saat masih berada di Layar Awal (RoomSelection).
+            if (AppManager.Instance != null &&
+                AppManager.Instance.CurrentState != AppState.Explore &&
+                AppManager.Instance.CurrentState != AppState.MenuOpen)
+            {
                 return;
             }
 

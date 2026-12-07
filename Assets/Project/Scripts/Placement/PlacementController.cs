@@ -1,0 +1,939 @@
+using System;
+using UnityEngine;
+using Rofurly.Core;
+using Rofurly.Furniture;
+using Rofurly.Inventory;
+using Rofurly.Room;
+using Rofurly.UI;
+
+namespace Rofurly.Placement
+{
+    /// <summary>
+    /// Menjelaskan penyebab mengapa Ghost Preview berwarna Merah (tidak bisa ditaruh).
+    /// Dipakai untuk menampilkan petunjuk yang jelas di HUD bawah layar.
+    /// </summary>
+    public enum PlacementInvalidReason
+    {
+        None,
+        NoFloorHit,
+        BlockedByWall,
+        BlockedByFurniture,
+        BlockedByDoorZone,
+        BlockedByPlayer
+    }
+
+    /// <summary>
+    /// Pengelola utama mode penempatan furnitur (Tahap 4) dan siap dipakai untuk
+    /// memindahkan furnitur yang sudah terpasang (Tahap 5):
+    /// - Mendengarkan InventoryManager.OnItemSelectedForPlacement saat tombol 'TARUH' diklik.
+    /// - Menembakkan Raycast dari tengah kamera (reticle) ke layer 'Floor' untuk memindahkan Ghost Preview.
+    /// - Melakukan cek tabrakan via Physics.OverlapBox terhadap layer 'Wall | Furniture | DoorZone'
+    ///   (termasuk Trigger DoorClearanceZone) serta mencegah pemasangan menimpa tubuh pemain.
+    /// - Mengubah warna Ghost Preview menjadi Hijau (aman) atau Merah (terhalang).
+    /// - Tombol R memutar 90°, Klik Kiri memasang (jika Hijau), Klik Kanan / Esc membatalkan.
+    /// Dipasang pada objek Managers di MainScene.unity.
+    /// </summary>
+    public class PlacementController : MonoBehaviour
+    {
+        public static PlacementController Instance { get; private set; }
+
+        [Header("Referensi Scene")]
+        [Tooltip("Main Camera milik Player (sumber sinar Raycast tepat dari tengah layar / reticle).")]
+        [SerializeField] private Camera playerCamera;
+
+        [Tooltip("CharacterController milik Player agar furnitur tidak bisa ditaruh tepat menimpa tubuh pemain.")]
+        [SerializeField] private CharacterController playerCharacterController;
+
+        [Tooltip("Komponen HUDHintUI pada ScreenHUD untuk menampilkan status Hijau/Merah dan tombol kontrol.")]
+        [SerializeField] private HUDHintUI hudHintUI;
+
+        [Header("Material Ghost Preview (URP Transparent)")]
+        [Tooltip("Material hijau transparan saat posisi aman dipasang (Assets/Project/Art/Materials/Mat_GhostValid.mat).")]
+        [SerializeField] private Material validGhostMaterial;
+
+        [Tooltip("Material merah transparan saat posisi terhalang (Assets/Project/Art/Materials/Mat_GhostInvalid.mat).")]
+        [SerializeField] private Material invalidGhostMaterial;
+
+        [Header("Pengaturan Layer Raycast & Validasi")]
+        [Tooltip("Layer target permukaan lantai (wajib centang hanya layer 'Floor').")]
+        [SerializeField] private LayerMask floorLayerMask;
+
+        [Tooltip("Layer penghalang yang membuat Ghost Preview berwarna Merah (wajib centang: 'Wall' dan 'Furniture').")]
+        [SerializeField] private LayerMask obstructionLayerMask;
+
+        [Tooltip("Jika aktif, furnitur tidak bisa dipasang di depan area bukaan pintu (DoorZone). Nonaktif sesuai ketentuan Rofurly saat ini.")]
+        [SerializeField] private bool blockPlacementInDoorZone = false;
+
+        [Tooltip("Jika aktif, furnitur tidak bisa dipasang tepat mengenai posisi berdiri pemain.")]
+        [SerializeField] private bool blockPlacementOnPlayer = true;
+
+        [Header("Pengaturan Penempatan & Rotasi")]
+        [Tooltip("Jarak maksimal Raycast dari kamera ke lantai kamar (dalam meter).")]
+        [SerializeField] private float maxPlacementDistance = 6.0f;
+
+        [Tooltip("Jarak tampilan bayangan Merah saat pemain sedang tidak mengarah ke lantai (mis. melihat tembok/plafon).")]
+        [SerializeField] private float fallbackPreviewDistance = 2.2f;
+
+        [Tooltip("Besar sudut putaran setiap kali tombol R ditekan (standar 90 derajat).")]
+        [SerializeField] private float rotationStepDegrees = 90f;
+
+        [Tooltip("Toleransi kecil (meter) agar dua furnitur bisa dipasang rapat berdampingan tanpa kedip merah.")]
+        [SerializeField] private float validationPadding = 0.015f;
+
+        [Tooltip("Jika aktif, Ghost Preview otomatis mentok rapi di batas dinding kamar (tidak bisa tembus dinding).")]
+        [SerializeField] private bool clampToRoomBounds = true;
+
+        [Tooltip("Jarak tipis (meter) dari permukaan dinding saat mentok agar tetap rapi dan bebas dari kusen jendela/pintu.")]
+        [SerializeField] private float wallClampMargin = 0.01f;
+
+        [Tooltip("Tinggi maksimal titik bidik pada dinding (meter) yang masih memproyeksikan furnitur rapat ke dinding.")]
+        [SerializeField] private float maxWallSlideHeight = 1.5f;
+
+        [Tooltip("Opsional: 0 = gerak bebas mulus. Isi mis. 0.25 atau 0.5 jika ingin mencoba snap sejajar garis keramik 50 cm.")]
+        [SerializeField] private float gridSnapSize = 0f;
+
+        [Header("Tombol Kontrol Mode Placing")]
+        [SerializeField] private KeyCode rotateKey = KeyCode.R;
+
+        // Buffer tetap untuk OverlapBoxNonAlloc agar tidak memicu alokasi memori tiap frame.
+        private readonly Collider[] _overlapBuffer = new Collider[32];
+
+        private FurnitureData _activeData;
+        private GhostPreview _ghostPreview;
+        private PlacedFurniture _relocatingFurniture;
+        private Vector3 _relocateOriginalPosition;
+        private Quaternion _relocateOriginalRotation;
+
+        private Vector3 _currentPosition;
+        private float _currentRotationY;
+        private float _lastFloorY;
+        private bool _hasFloorHit;
+        private bool _isValid;
+        private PlacementInvalidReason _invalidReason = PlacementInvalidReason.None;
+        private int _placementStartFrame = -1;
+        private string _lastDisplayedHint;
+
+        // Data bantu untuk menggambar Gizmos di jendela Scene saat Play Mode.
+        private Vector3 _debugRayOrigin;
+        private Vector3 _debugRayEnd;
+        private Vector3 _debugBoxCenter;
+        private Vector3 _debugBoxSize;
+        private Quaternion _debugBoxRotation = Quaternion.identity;
+
+        private int _wallLayer = -1;
+        private int _furnitureLayer = -1;
+        private int _doorZoneLayer = -1;
+
+        /// <summary>True jika pemain sedang aktif membawa Ghost Preview.</summary>
+        public bool IsPlacing => _activeData != null && _ghostPreview != null;
+
+        /// <summary>Data furnitur yang sedang dibawa dalam mode Placing.</summary>
+        public FurnitureData ActiveFurnitureData => _activeData;
+
+        /// <summary>True jika posisi Ghost Preview saat ini valid (Hijau) dan siap dipasang.</summary>
+        public bool IsCurrentPositionValid => _isValid;
+
+        /// <summary>Alasan mengapa posisi saat ini berwarna Merah (atau None jika Hijau).</summary>
+        public PlacementInvalidReason CurrentInvalidReason => _invalidReason;
+
+        /// <summary>Dipicu setelah furnitur berhasil dipasang atau selesai dipindahkan.</summary>
+        public event Action<PlacedFurniture> OnFurniturePlaced;
+
+        /// <summary>Dipicu ketika penempatan dibatalkan (Klik Kanan / Esc).</summary>
+        public event Action<FurnitureData> OnPlacementCancelled;
+
+        private void Awake()
+        {
+            if (Instance != null && Instance != this)
+            {
+                Destroy(gameObject);
+                return;
+            }
+
+            Instance = this;
+            CacheLayerIndices();
+            ResolveDefaultReferences();
+        }
+
+        private void OnEnable()
+        {
+            SubscribeEvents();
+        }
+
+        private void Start()
+        {
+            ResolveDefaultReferences();
+            SubscribeEvents();
+        }
+
+        private void OnDisable()
+        {
+            UnsubscribeEvents();
+        }
+
+        private void OnDestroy()
+        {
+            UnsubscribeEvents();
+            CleanupGhostObject();
+
+            if (Instance == this)
+            {
+                Instance = null;
+            }
+        }
+
+        private void OnValidate()
+        {
+            maxPlacementDistance = Mathf.Max(1.0f, maxPlacementDistance);
+            fallbackPreviewDistance = Mathf.Clamp(fallbackPreviewDistance, 0.8f, maxPlacementDistance);
+            rotationStepDegrees = Mathf.Clamp(rotationStepDegrees, 15f, 180f);
+            validationPadding = Mathf.Clamp(validationPadding, 0f, 0.05f);
+            wallClampMargin = Mathf.Clamp(wallClampMargin, 0f, 0.10f);
+            maxWallSlideHeight = Mathf.Clamp(maxWallSlideHeight, 0.2f, 2.5f);
+            gridSnapSize = Mathf.Max(0f, gridSnapSize);
+        }
+
+        private void Update()
+        {
+            if (!IsPlacing)
+            {
+                return;
+            }
+
+            if (AppManager.Instance != null && AppManager.Instance.CurrentState != AppState.Placing)
+            {
+                return;
+            }
+
+            // 1. Putar Ghost Preview 90 derajat setiap kali tombol R ditekan.
+            if (rotateKey != KeyCode.None && Input.GetKeyDown(rotateKey))
+            {
+                _currentRotationY = Mathf.Repeat(_currentRotationY + rotationStepDegrees, 360f);
+            }
+
+            // 2. Hitung posisi dari Raycast lantai + cek tabrakan OverlapBox + update warna Hijau/Merah.
+            UpdateGhostPoseAndValidation();
+
+            // Abaikan klik pada frame yang sama saat tombol 'TARUH' di Inventory baru saja diklik,
+            // agar klik tombol UI tidak langsung memasang barang di frame yang sama.
+            if (Time.frameCount <= _placementStartFrame)
+            {
+                return;
+            }
+
+            // 3. Batal penempatan hanya dengan Klik Kanan (aktif hanya ketika sedang membawa furnitur).
+            if (Input.GetMouseButtonDown(1))
+            {
+                CancelPlacement(true);
+                return;
+            }
+
+            // 4. Konfirmasi pasang dengan Klik Kiri (hanya saat kursor terkunci & bukan klik fokus ulang layar).
+            bool canConfirmClick = Cursor.lockState == CursorLockMode.Locked &&
+                                   (AppManager.Instance == null || !AppManager.Instance.JustRelockedCursorThisFrame);
+
+            if (canConfirmClick && Input.GetMouseButtonDown(0))
+            {
+                if (_isValid)
+                {
+                    ConfirmPlacement();
+                }
+                else
+                {
+                    Debug.Log($"[PlacementController] Tidak bisa ditaruh di posisi ini: {GetShortReasonLabel(_invalidReason)}");
+                }
+            }
+        }
+
+        /// <summary>
+        /// Memulai mode Placing untuk menaruh barang baru dari Inventory.
+        /// </summary>
+        public bool BeginPlacement(FurnitureData data)
+        {
+            if (data == null || data.Prefab == null)
+            {
+                Debug.LogWarning("[PlacementController] FurnitureData atau Prefab kosong, penempatan dibatalkan.", this);
+                return false;
+            }
+
+            if (RoomManager.Instance != null && RoomManager.Instance.CurrentRoom == null)
+            {
+                Debug.LogWarning("[PlacementController] Masuk ke salah satu kamar terlebih dahulu sebelum menaruh furnitur.", this);
+                return false;
+            }
+
+            ResolveDefaultReferences();
+
+            if (IsPlacing)
+            {
+                CancelPlacement(false);
+            }
+
+            _activeData = data;
+            _relocatingFurniture = null;
+            _placementStartFrame = Time.frameCount;
+            _lastDisplayedHint = null;
+            _lastFloorY = RoomManager.Instance != null && RoomManager.Instance.CurrentRoom != null
+                ? RoomManager.Instance.CurrentRoom.transform.position.y
+                : 0f;
+
+            // Arahkan sisi depan furnitur (+Z) menghadap pemain saat pertama kali muncul (kelipatan 90°).
+            float cameraYaw = playerCamera != null ? playerCamera.transform.eulerAngles.y : 0f;
+            _currentRotationY = Mathf.Repeat(Mathf.Round((cameraYaw + 180f) / rotationStepDegrees) * rotationStepDegrees, 360f);
+
+            SpawnGhostPreview(data);
+
+            if (AppManager.Instance != null)
+            {
+                AppManager.Instance.SetState(AppState.Placing);
+            }
+
+            // Langsung hitung posisi & validasi di frame yang sama agar tidak muncul sekilas di (0,0,0).
+            UpdateGhostPoseAndValidation();
+
+            Debug.Log($"[PlacementController] Mode Placing aktif untuk '{data.DisplayName}'. Tekan [R] Putar, [Klik Kiri] Taruh, [Klik Kanan] Batal.");
+            return true;
+        }
+
+        /// <summary>
+        /// Memulai mode Placing untuk memindahkan furnitur yang sudah terpasang di kamar (digunakan Tahap 5).
+        /// Jika dibatalkan, furnitur otomatis kembali ke posisi & rotasi awalnya.
+        /// </summary>
+        public bool BeginRelocation(PlacedFurniture existingFurniture)
+        {
+            if (existingFurniture == null || existingFurniture.Data == null || existingFurniture.Data.Prefab == null)
+            {
+                return false;
+            }
+
+            ResolveDefaultReferences();
+
+            if (IsPlacing)
+            {
+                CancelPlacement(false);
+            }
+
+            _activeData = existingFurniture.Data;
+            _relocatingFurniture = existingFurniture;
+            _relocateOriginalPosition = existingFurniture.transform.position;
+            _relocateOriginalRotation = existingFurniture.transform.rotation;
+            _currentRotationY = Mathf.Repeat(existingFurniture.transform.eulerAngles.y, 360f);
+            _placementStartFrame = Time.frameCount;
+            _lastDisplayedHint = null;
+            _lastFloorY = _relocateOriginalPosition.y;
+
+            // Sembunyikan sementara objek asli agar collider-nya tidak memblokir posisi pemindahannya sendiri.
+            _relocatingFurniture.gameObject.SetActive(false);
+            Physics.SyncTransforms();
+
+            SpawnGhostPreview(_activeData);
+
+            if (AppManager.Instance != null)
+            {
+                AppManager.Instance.SetState(AppState.Placing);
+            }
+
+            UpdateGhostPoseAndValidation();
+            return true;
+        }
+
+        /// <summary>
+        /// Membatalkan mode Placing, menghapus Ghost Preview, dan menjaga barang tetap aman di Inventory.
+        /// </summary>
+        public void CancelPlacement(bool returnToExploreState = true)
+        {
+            FurnitureData cancelledData = _activeData;
+            bool wasPlacing = IsPlacing || _relocatingFurniture != null;
+
+            // Jika sedang memindahkan furnitur lama (Tahap 5), kembalikan ke posisi semula.
+            if (_relocatingFurniture != null)
+            {
+                _relocatingFurniture.transform.SetPositionAndRotation(_relocateOriginalPosition, _relocateOriginalRotation);
+                _relocatingFurniture.gameObject.SetActive(true);
+                Physics.SyncTransforms();
+                _relocatingFurniture = null;
+            }
+
+            CleanupGhostObject();
+            _activeData = null;
+            _isValid = false;
+            _invalidReason = PlacementInvalidReason.None;
+            _lastDisplayedHint = null;
+
+            if (hudHintUI != null)
+            {
+                hudHintUI.ClearHint();
+            }
+
+            if (returnToExploreState &&
+                AppManager.Instance != null &&
+                AppManager.Instance.CurrentState == AppState.Placing)
+            {
+                AppManager.Instance.SetState(AppState.Explore);
+            }
+
+            if (wasPlacing && cancelledData != null)
+            {
+                Debug.Log($"[PlacementController] Penempatan '{cancelledData.DisplayName}' dibatalkan (barang tetap di Inventory).");
+                OnPlacementCancelled?.Invoke(cancelledData);
+            }
+        }
+
+        private void ConfirmPlacement()
+        {
+            if (_activeData == null || !_isValid)
+            {
+                return;
+            }
+
+            Quaternion finalRotation = Quaternion.Euler(0f, _currentRotationY, 0f);
+            PlacedFurniture placedResult;
+
+            if (_relocatingFurniture != null)
+            {
+                // Mode pindah furnitur lama (Tahap 5): cukup pindahkan objek aslinya tanpa mengurangi Inventory.
+                _relocatingFurniture.transform.SetPositionAndRotation(_currentPosition, finalRotation);
+                _relocatingFurniture.gameObject.SetActive(true);
+                placedResult = _relocatingFurniture;
+                _relocatingFurniture = null;
+            }
+            else
+            {
+                // Mode taruh barang baru dari Inventory (Tahap 4).
+                if (InventoryManager.Instance != null && InventoryManager.Instance.GetQuantity(_activeData) <= 0)
+                {
+                    Debug.LogWarning($"[PlacementController] Stok '{_activeData.DisplayName}' di Inventory sudah habis.");
+                    CancelPlacement(true);
+                    return;
+                }
+
+                Transform parentContainer = RoomManager.Instance != null && RoomManager.Instance.CurrentRoom != null
+                    ? RoomManager.Instance.CurrentRoom.FurnitureContainer
+                    : null;
+
+                GameObject spawnedObj = Instantiate(_activeData.Prefab, _currentPosition, finalRotation, parentContainer);
+                spawnedObj.name = _activeData.Prefab.name;
+
+                if (_furnitureLayer >= 0)
+                {
+                    SetLayerRecursively(spawnedObj, _furnitureLayer);
+                }
+
+                placedResult = spawnedObj.GetComponent<PlacedFurniture>();
+                if (placedResult != null)
+                {
+                    placedResult.Initialize(_activeData);
+                }
+
+                // Kurangi 1 unit dari Inventory setelah barang berhasil terpasang di kamar.
+                if (InventoryManager.Instance != null)
+                {
+                    InventoryManager.Instance.RemoveItem(_activeData, 1);
+                }
+            }
+
+            // Sinkronkan Physics agar BoxCollider furnitur yang baru dipasang langsung aktif untuk pengecekan berikutnya.
+            Physics.SyncTransforms();
+
+            string placedName = _activeData.DisplayName;
+            CleanupGhostObject();
+            _activeData = null;
+            _isValid = false;
+            _invalidReason = PlacementInvalidReason.None;
+            _lastDisplayedHint = null;
+
+            if (hudHintUI != null)
+            {
+                hudHintUI.ClearHint();
+            }
+
+            if (AppManager.Instance != null && AppManager.Instance.CurrentState == AppState.Placing)
+            {
+                AppManager.Instance.SetState(AppState.Explore);
+            }
+
+            Debug.Log($"[PlacementController] '{placedName}' berhasil dipasang di posisi {_currentPosition:F2} (rotasi {_currentRotationY:F0}°).");
+            OnFurniturePlaced?.Invoke(placedResult);
+        }
+
+        private void SpawnGhostPreview(FurnitureData data)
+        {
+            CleanupGhostObject();
+
+            if (validGhostMaterial == null || invalidGhostMaterial == null)
+            {
+                Debug.LogWarning("[PlacementController] Valid/Invalid Ghost Material belum dipasang di Inspector PlacementController!", this);
+            }
+
+            GameObject ghostObj = Instantiate(data.Prefab);
+            ghostObj.name = $"GhostPreview_{data.Id}";
+
+            _ghostPreview = ghostObj.GetComponent<GhostPreview>();
+            if (_ghostPreview == null)
+            {
+                _ghostPreview = ghostObj.AddComponent<GhostPreview>();
+            }
+
+            _ghostPreview.Initialize(validGhostMaterial, invalidGhostMaterial);
+        }
+
+        private void CleanupGhostObject()
+        {
+            if (_ghostPreview != null)
+            {
+                Destroy(_ghostPreview.gameObject);
+                _ghostPreview = null;
+            }
+        }
+
+        private void UpdateGhostPoseAndValidation()
+        {
+            if (_ghostPreview == null || _activeData == null || playerCamera == null)
+            {
+                return;
+            }
+
+            // Tembakkan Ray tepat dari tengah layar (titik bidik / reticle).
+            Ray centerRay = playerCamera.ViewportPointToRay(new Vector3(0.5f, 0.5f, 0f));
+            _debugRayOrigin = centerRay.origin;
+
+            if (Physics.Raycast(
+                centerRay,
+                out RaycastHit floorHit,
+                maxPlacementDistance,
+                floorLayerMask,
+                QueryTriggerInteraction.Ignore))
+            {
+                _hasFloorHit = true;
+                _lastFloorY = floorHit.point.y;
+                _currentPosition = ApplyPlacementPositionConstraints(floorHit.point);
+                _debugRayEnd = floorHit.point;
+            }
+            else if (clampToRoomBounds &&
+                     Physics.Raycast(
+                         centerRay,
+                         out RaycastHit wallSlideHit,
+                         maxPlacementDistance,
+                         _wallLayer >= 0 ? (1 << _wallLayer) : obstructionLayerMask,
+                         QueryTriggerInteraction.Ignore) &&
+                     Mathf.Abs(wallSlideHit.normal.y) < 0.3f &&
+                     wallSlideHit.point.y <= _lastFloorY + maxWallSlideHeight)
+            {
+                // Ketika membidik bagian bawah dinding untuk merapatkan furnitur ke tembok,
+                // proyeksikan titik ke lantai lalu mentokkan rapi di batas dinding kamar.
+                _hasFloorHit = true;
+                Vector3 projectedToFloor = new Vector3(wallSlideHit.point.x, _lastFloorY, wallSlideHit.point.z);
+                _currentPosition = ApplyPlacementPositionConstraints(projectedToFloor);
+                _debugRayEnd = wallSlideHit.point;
+            }
+            else
+            {
+                // Jika reticle tidak mengenai lantai (mis. menengok plafon / dinding bagian atas),
+                // tampilkan bayangan tetap terlihat di ketinggian lantai dalam warna MERAH agar jelas.
+                _hasFloorHit = false;
+                Vector3 fallbackPoint;
+
+                if (Physics.Raycast(
+                    centerRay,
+                    out RaycastHit wallHit,
+                    maxPlacementDistance,
+                    obstructionLayerMask,
+                    QueryTriggerInteraction.Ignore))
+                {
+                    fallbackPoint = new Vector3(wallHit.point.x, _lastFloorY, wallHit.point.z);
+                    _debugRayEnd = wallHit.point;
+                }
+                else
+                {
+                    Vector3 projected = centerRay.origin + centerRay.direction * fallbackPreviewDistance;
+                    fallbackPoint = new Vector3(projected.x, _lastFloorY, projected.z);
+                    _debugRayEnd = projected;
+                }
+
+                _currentPosition = ApplyPlacementPositionConstraints(fallbackPoint);
+            }
+
+            Quaternion targetRotation = Quaternion.Euler(0f, _currentRotationY, 0f);
+            _ghostPreview.SetPose(_currentPosition, targetRotation);
+
+            if (!_hasFloorHit)
+            {
+                _isValid = false;
+                _invalidReason = PlacementInvalidReason.NoFloorHit;
+                CacheDebugBox(_currentPosition, targetRotation, _activeData.BoundsSize);
+            }
+            else
+            {
+                _isValid = EvaluatePlacementValidity(_currentPosition, targetRotation, _activeData.BoundsSize, out _invalidReason);
+            }
+
+            _ghostPreview.SetValid(_isValid);
+            UpdatePlacementHUDHint();
+        }
+
+        private bool EvaluatePlacementValidity(
+            Vector3 worldPosition,
+            Quaternion worldRotation,
+            Vector3 boundsSize,
+            out PlacementInvalidReason reason)
+        {
+            Vector3 boxCenter = worldPosition + worldRotation * new Vector3(0f, boundsSize.y * 0.5f, 0f);
+            Vector3 halfExtents = new Vector3(
+                Mathf.Max(0.02f, boundsSize.x * 0.5f - validationPadding),
+                Mathf.Max(0.02f, boundsSize.y * 0.5f - validationPadding),
+                Mathf.Max(0.02f, boundsSize.z * 0.5f - validationPadding)
+            );
+
+            _debugBoxCenter = boxCenter;
+            _debugBoxSize = halfExtents * 2f;
+            _debugBoxRotation = worldRotation;
+
+            // WAJIB memakai QueryTriggerInteraction.Collide agar DoorClearanceZone (IsTrigger = true) ikut terdeteksi!
+            int hitCount = Physics.OverlapBoxNonAlloc(
+                boxCenter,
+                halfExtents,
+                _overlapBuffer,
+                worldRotation,
+                obstructionLayerMask,
+                QueryTriggerInteraction.Collide
+            );
+
+            bool hitDoorZone = false;
+            bool hitWall = false;
+            bool hitFurniture = false;
+            bool hitOtherObstruction = false;
+
+            for (int i = 0; i < hitCount; i++)
+            {
+                Collider col = _overlapBuffer[i];
+                if (col == null)
+                {
+                    continue;
+                }
+
+                // Jangan hitung tabrakan dengan furnitur lama yang sedang dipindahkan (Tahap 5).
+                if (_relocatingFurniture != null && col.transform.IsChildOf(_relocatingFurniture.transform))
+                {
+                    continue;
+                }
+
+                int colLayer = col.gameObject.layer;
+                if (colLayer == _doorZoneLayer)
+                {
+                    if (blockPlacementInDoorZone)
+                    {
+                        hitDoorZone = true;
+                    }
+                    continue;
+                }
+                else if (colLayer == _wallLayer)
+                {
+                    hitWall = true;
+                }
+                else if (colLayer == _furnitureLayer)
+                {
+                    hitFurniture = true;
+                }
+                else
+                {
+                    hitOtherObstruction = true;
+                }
+            }
+
+            if (hitDoorZone)
+            {
+                reason = PlacementInvalidReason.BlockedByDoorZone;
+                return false;
+            }
+
+            if (hitWall || hitOtherObstruction)
+            {
+                reason = PlacementInvalidReason.BlockedByWall;
+                return false;
+            }
+
+            if (hitFurniture)
+            {
+                reason = PlacementInvalidReason.BlockedByFurniture;
+                return false;
+            }
+
+            // Cegah furnitur dipasang tepat di atas tubuh pemain agar pemain tidak terjebak di dalam collider.
+            if (blockPlacementOnPlayer && IsOverlappingPlayer(boxCenter, halfExtents, worldRotation))
+            {
+                reason = PlacementInvalidReason.BlockedByPlayer;
+                return false;
+            }
+
+            reason = PlacementInvalidReason.None;
+            return true;
+        }
+
+        private bool IsOverlappingPlayer(Vector3 boxCenter, Vector3 halfExtents, Quaternion boxRotation)
+        {
+            if (playerCharacterController == null || !playerCharacterController.enabled)
+            {
+                return false;
+            }
+
+            Vector3 playerWorldCenter = playerCharacterController.transform.TransformPoint(playerCharacterController.center);
+            Vector3 localDelta = Quaternion.Inverse(boxRotation) * (playerWorldCenter - boxCenter);
+
+            float playerHalfHeight = playerCharacterController.height * 0.5f;
+            if (Mathf.Abs(localDelta.y) >= (halfExtents.y + playerHalfHeight - 0.05f))
+            {
+                return false;
+            }
+
+            float clampedX = Mathf.Clamp(localDelta.x, -halfExtents.x, halfExtents.x);
+            float clampedZ = Mathf.Clamp(localDelta.z, -halfExtents.z, halfExtents.z);
+            float dx = localDelta.x - clampedX;
+            float dz = localDelta.z - clampedZ;
+            float checkRadius = Mathf.Max(0.10f, playerCharacterController.radius - 0.02f);
+
+            return (dx * dx + dz * dz) < (checkRadius * checkRadius);
+        }
+
+        private Vector3 ApplyPlacementPositionConstraints(Vector3 point)
+        {
+            Vector3 result = ApplyOptionalGridSnap(point);
+            if (clampToRoomBounds)
+            {
+                result = ClampToActiveRoomBounds(result);
+            }
+            return result;
+        }
+
+        private Vector3 ClampToActiveRoomBounds(Vector3 worldPoint)
+        {
+            if (_activeData == null || RoomManager.Instance == null || RoomManager.Instance.CurrentRoom == null)
+            {
+                return worldPoint;
+            }
+
+            RoomPreset room = RoomManager.Instance.CurrentRoom;
+            Transform roomTransform = room.transform;
+            Vector3 localPos = roomTransform.InverseTransformPoint(worldPoint);
+
+            Vector2 interior = room.InteriorDimensions;
+            float roomHalfW = interior.x * 0.5f;
+            float roomHalfL = interior.y * 0.5f;
+
+            // Hitung proyeksi setengah ukuran furnitur berdasarkan rotasi Y saat ini (0°, 90°, 180°, 270°).
+            float localYaw = Mathf.DeltaAngle(roomTransform.eulerAngles.y, _currentRotationY);
+            float rad = localYaw * Mathf.Deg2Rad;
+            float absCos = Mathf.Abs(Mathf.Cos(rad));
+            float absSin = Mathf.Abs(Mathf.Sin(rad));
+
+            Vector3 bounds = _activeData.BoundsSize;
+            float furnHalfX = (bounds.x * 0.5f) * absCos + (bounds.z * 0.5f) * absSin;
+            float furnHalfZ = (bounds.x * 0.5f) * absSin + (bounds.z * 0.5f) * absCos;
+
+            float maxX = Mathf.Max(0f, roomHalfW - furnHalfX - wallClampMargin);
+            float maxZ = Mathf.Max(0f, roomHalfL - furnHalfZ - wallClampMargin);
+
+            localPos.x = Mathf.Clamp(localPos.x, -maxX, maxX);
+            localPos.z = Mathf.Clamp(localPos.z, -maxZ, maxZ);
+
+            return roomTransform.TransformPoint(localPos);
+        }
+
+        private Vector3 ApplyOptionalGridSnap(Vector3 point)
+        {
+            if (gridSnapSize <= 0.001f)
+            {
+                return point;
+            }
+
+            point.x = Mathf.Round(point.x / gridSnapSize) * gridSnapSize;
+            point.z = Mathf.Round(point.z / gridSnapSize) * gridSnapSize;
+            return point;
+        }
+
+        private void CacheDebugBox(Vector3 worldPosition, Quaternion worldRotation, Vector3 boundsSize)
+        {
+            _debugBoxCenter = worldPosition + worldRotation * new Vector3(0f, boundsSize.y * 0.5f, 0f);
+            _debugBoxSize = new Vector3(
+                Mathf.Max(0.04f, boundsSize.x - validationPadding * 2f),
+                Mathf.Max(0.04f, boundsSize.y - validationPadding * 2f),
+                Mathf.Max(0.04f, boundsSize.z - validationPadding * 2f)
+            );
+            _debugBoxRotation = worldRotation;
+        }
+
+        private void UpdatePlacementHUDHint()
+        {
+            if (hudHintUI == null || _activeData == null)
+            {
+                return;
+            }
+
+            string hint;
+            if (_isValid)
+            {
+                hint = $"[HIJAU — {_activeData.DisplayName} Siap Dipasang]   [R] Putar 90°   |   [Klik Kiri] Taruh   |   [Klik Kanan] Batal";
+            }
+            else
+            {
+                hint = $"[MERAH — {GetShortReasonLabel(_invalidReason)}]   [R] Putar 90°   |   [Klik Kanan] Batal";
+            }
+
+            if (hint != _lastDisplayedHint)
+            {
+                _lastDisplayedHint = hint;
+                hudHintUI.SetHint(hint);
+            }
+        }
+
+        private static string GetShortReasonLabel(PlacementInvalidReason reason)
+        {
+            switch (reason)
+            {
+                case PlacementInvalidReason.NoFloorHit:
+                    return "Arahkan titik bidik ke lantai kamar";
+                case PlacementInvalidReason.BlockedByWall:
+                    return "Menabrak dinding kamar";
+                case PlacementInvalidReason.BlockedByFurniture:
+                    return "Bertumpukan dengan furnitur lain";
+                case PlacementInvalidReason.BlockedByDoorZone:
+                    return "Menghalangi area bukaan pintu";
+                case PlacementInvalidReason.BlockedByPlayer:
+                    return "Terlalu dekat dengan posisi Anda";
+                default:
+                    return "Posisi tidak valid";
+            }
+        }
+
+        private void HandleItemSelectedForPlacement(FurnitureData data)
+        {
+            BeginPlacement(data);
+        }
+
+        private void HandleReturnedToLobby()
+        {
+            if (IsPlacing)
+            {
+                CancelPlacement(false);
+            }
+        }
+
+        private void HandleAppStateChanged(AppState newState)
+        {
+            if (newState != AppState.Placing && IsPlacing)
+            {
+                CancelPlacement(false);
+            }
+        }
+
+        private void SubscribeEvents()
+        {
+            if (InventoryManager.Instance != null)
+            {
+                InventoryManager.Instance.OnItemSelectedForPlacement -= HandleItemSelectedForPlacement;
+                InventoryManager.Instance.OnItemSelectedForPlacement += HandleItemSelectedForPlacement;
+            }
+
+            if (RoomManager.Instance != null)
+            {
+                RoomManager.Instance.OnReturnedToLobby -= HandleReturnedToLobby;
+                RoomManager.Instance.OnReturnedToLobby += HandleReturnedToLobby;
+            }
+
+            if (AppManager.Instance != null)
+            {
+                AppManager.Instance.OnStateChanged -= HandleAppStateChanged;
+                AppManager.Instance.OnStateChanged += HandleAppStateChanged;
+            }
+        }
+
+        private void UnsubscribeEvents()
+        {
+            if (InventoryManager.Instance != null)
+            {
+                InventoryManager.Instance.OnItemSelectedForPlacement -= HandleItemSelectedForPlacement;
+            }
+
+            if (RoomManager.Instance != null)
+            {
+                RoomManager.Instance.OnReturnedToLobby -= HandleReturnedToLobby;
+            }
+
+            if (AppManager.Instance != null)
+            {
+                AppManager.Instance.OnStateChanged -= HandleAppStateChanged;
+            }
+        }
+
+        private void CacheLayerIndices()
+        {
+            _wallLayer = LayerMask.NameToLayer("Wall");
+            _furnitureLayer = LayerMask.NameToLayer("Furniture");
+            _doorZoneLayer = LayerMask.NameToLayer("DoorZone");
+        }
+
+        private void ResolveDefaultReferences()
+        {
+            if (playerCamera == null)
+            {
+                playerCamera = Camera.main;
+            }
+
+            if (playerCharacterController == null)
+            {
+                playerCharacterController = FindObjectOfType<CharacterController>();
+            }
+
+            if (hudHintUI == null)
+            {
+                hudHintUI = FindObjectOfType<HUDHintUI>();
+            }
+
+            if (floorLayerMask.value == 0)
+            {
+                int floorLayer = LayerMask.NameToLayer("Floor");
+                if (floorLayer >= 0)
+                {
+                    floorLayerMask = 1 << floorLayer;
+                }
+            }
+
+            if (obstructionLayerMask.value == 0)
+            {
+                int mask = 0;
+                if (_wallLayer >= 0) mask |= (1 << _wallLayer);
+                if (_furnitureLayer >= 0) mask |= (1 << _furnitureLayer);
+                if (blockPlacementInDoorZone && _doorZoneLayer >= 0) mask |= (1 << _doorZoneLayer);
+                obstructionLayerMask = mask;
+            }
+        }
+
+        private static void SetLayerRecursively(GameObject root, int layer)
+        {
+            root.layer = layer;
+            foreach (Transform child in root.transform)
+            {
+                SetLayerRecursively(child.gameObject, layer);
+            }
+        }
+
+        private void OnDrawGizmos()
+        {
+            if (!Application.isPlaying || !IsPlacing)
+            {
+                return;
+            }
+
+            // Visualisasi garis Raycast ke lantai di jendela Scene agar mudah dipelajari saat Play Mode.
+            Gizmos.color = _hasFloorHit ? Color.cyan : Color.yellow;
+            Gizmos.DrawLine(_debugRayOrigin, _debugRayEnd);
+            Gizmos.DrawSphere(_debugRayEnd, 0.03f);
+
+            // Visualisasi kotak cek tabrakan (Physics.OverlapBox) berwarna Hijau atau Merah.
+            Matrix4x4 previousMatrix = Gizmos.matrix;
+            Gizmos.matrix = Matrix4x4.TRS(_debugBoxCenter, _debugBoxRotation, Vector3.one);
+            Gizmos.color = _isValid ? new Color(0.15f, 0.95f, 0.35f, 0.9f) : new Color(0.95f, 0.20f, 0.20f, 0.9f);
+            Gizmos.DrawWireCube(Vector3.zero, _debugBoxSize);
+            Gizmos.matrix = previousMatrix;
+        }
+    }
+}

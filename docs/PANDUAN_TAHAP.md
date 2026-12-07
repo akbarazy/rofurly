@@ -25,11 +25,11 @@ File ini adalah panduan langkah demi langkah untuk Anda. Kita akan mengerjakan p
 - **Target selesai:** Di dalam kamar, Anda bisa buka Katalog, pilih beberapa furnitur, lalu melihat atau menghapus daftar barang tersebut di *Inventory*.
 
 ## Tahap 4 — Menaruh Furnitur & Bayangan Pratinjau (Hijau / Merah)
-- [ ] Saat memilih barang dari *Inventory*, muncul bayangan transparan (**Ghost Preview**) yang mengikuti arah pandangan Anda di lantai.
-- [ ] Menambahkan warna penanda otomatis:
+- [✅] Saat memilih barang dari *Inventory*, muncul bayangan transparan (**Ghost Preview**) yang mengikuti arah pandangan Anda di lantai.
+- [✅] Menambahkan warna penanda otomatis:
   - **Hijau** = aman dan bisa ditaruh.
-  - **Merah** = tidak bisa ditaruh (menabrak dinding, bertumpukan dengan barang lain, atau menghalangi area bukaan pintu).
-- [ ] Menambahkan tombol putar (`R`) dan klik untuk memasang atau membatalkan.
+  - **Merah** = tidak bisa ditaruh (menabrak dinding, bertumpukan dengan barang lain, atau mengenai posisi pemain).
+- [✅] Menambahkan tombol putar (`R`) dan klik untuk memasang atau membatalkan.
 - **Target selesai:** Anda bisa memilih barang dari *Inventory*, memutarnya, melihat perubahan warna hijau/merah, dan menaruhnya ke kamar.
 
 ## Tahap 5 — Edit Barang di Kamar, Reset Ruangan & Keluar Aplikasi

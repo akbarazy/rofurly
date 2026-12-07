@@ -694,6 +694,7 @@ GameObject:
   - component: {fileID: 150315233}
   - component: {fileID: 150315235}
   - component: {fileID: 150315236}
+  - component: {fileID: 150315237}
   m_Layer: 0
   m_Name: Managers
   m_TagString: Untagged
@@ -764,6 +765,42 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: 
   entries: []
+--- !u!114 &150315237
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 150315232}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: f32aeac50ddba464f94a73917c96a61b, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: 
+  playerCamera: {fileID: 330585545}
+  playerCharacterController: {fileID: 333582252}
+  hudHintUI: {fileID: 163979656}
+  validGhostMaterial: {fileID: 2100000, guid: 5d0eb92446f532843bdc2b5e5a3360d8, type: 2}
+  invalidGhostMaterial: {fileID: 2100000, guid: e734f2589ebda4544b9ee0eba6b01b8c,
+    type: 2}
+  floorLayerMask:
+    serializedVersion: 2
+    m_Bits: 64
+  obstructionLayerMask:
+    serializedVersion: 2
+    m_Bits: 384
+  blockPlacementInDoorZone: 0
+  blockPlacementOnPlayer: 1
+  maxPlacementDistance: 6
+  fallbackPreviewDistance: 2.2
+  rotationStepDegrees: 90
+  validationPadding: 0.015
+  clampToRoomBounds: 1
+  wallClampMargin: 0.01
+  maxWallSlideHeight: 1.5
+  gridSnapSize: 0
+  rotateKey: 114
+  cancelKey: 27
 --- !u!1 &153996441
 GameObject:
   m_ObjectHideFlags: 0

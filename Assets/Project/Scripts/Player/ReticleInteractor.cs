@@ -150,7 +150,7 @@ namespace Rofurly.Player
             {
                 hudHintUI.SetHint(_currentHoveredButton.HoverHint);
             }
-            else
+            else if (AppManager.Instance == null || AppManager.Instance.CurrentState != AppState.Placing)
             {
                 hudHintUI.ClearHint();
             }
