@@ -1,0 +1,23 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 8b264beaad09e2440830a5fa6c0cb4a7, type: 3}
+  m_Name: Furniture_Wardrobe
+  m_EditorClassIdentifier: 
+  id: wardrobe
+  displayName: Lemari Pakaian
+  category: Penyimpanan
+  sizeLabel: "1.20 \xD7 0.60 \xD7 2.00 m"
+  description: Lemari pakaian 2 pintu berskala standar tinggi 2 meter.
+  accentColor: {r: 0.76, g: 0.49, b: 0.25, a: 1}
+  icon: {fileID: 0}
+  prefab: {fileID: 146312983649688268, guid: 18c0015488c530a4884a4a5f7786531b, type: 3}
+  boundsSize: {x: 1.2, y: 2, z: 0.6}

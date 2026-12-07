@@ -147,9 +147,9 @@ namespace Rofurly.UI
                 case AppState.RoomSelection:
                     return "[Mouse] Arahkan titik bidik ke panel menu   |   [Klik Kiri] Pilih ukuran kamar";
                 case AppState.Explore:
-                    return "[WASD] Jalan   |   [Mouse] Lihat Sekitar   |   [M] Kembali ke Pilihan Kamar";
+                    return "[WASD] Jalan   |   [E] Inventory   |   [Q] Ganti Kamar";
                 case AppState.MenuOpen:
-                    return "[Mouse] Arahkan titik bidik ke tombol   |   [Klik Kiri] Pilih";
+                    return "[Klik Kiri] Pilih   |   [E] Tutup Menu   |   [Esc] Tutup";
                 case AppState.Placing:
                     return "[R] Putar 90°   |   [Klik Kiri] Taruh   |   [Klik Kanan] Batal";
                 default:

@@ -34,9 +34,9 @@ namespace Rofurly.Room
         [Tooltip("Opsional: TestArena dari Tahap 1 akan dimatikan otomatis agar tidak mengganggu.")]
         [SerializeField] private GameObject legacyTestArena;
 
-        [Header("Pintasan Uji Coba Tahap 2")]
-        [Tooltip("Tombol pintas di mode Explore untuk kembali ke layar pilih kamar (memudahkan uji coba 3 ukuran).")]
-        [SerializeField] private KeyCode returnToLobbyKey = KeyCode.M;
+        [Header("Pintasan Ganti Ukuran Kamar")]
+        [Tooltip("Tombol pintas di mode Explore untuk kembali ke layar pilih ukuran kamar (default: Q).")]
+        [SerializeField] private KeyCode returnToLobbyKey = KeyCode.Q;
 
         /// <summary>Ruangan yang saat ini sedang aktif di scene (null jika masih di Lobby).</summary>
         public RoomPreset CurrentRoom { get; private set; }

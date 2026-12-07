@@ -1,3 +1,5 @@
 [✅] saya ingin lantainya seperti keramik berukuran 50x50 cm
 [✅] menunya banyak yang kurang pas seperti terlalu jauh atau teksnya terlalu kecil dan terlalu ramai
 [✅] setiap ukuran kamar disini terasa lebih sempit dari ukuran aslinya
+[✅] 3d menu bisa tertutup sebagian atau sepenuhnya ketika berada didekat dinding
+[✅] input key untuk menu inventory adalah E dan tidak ada input key untuk menu katalog

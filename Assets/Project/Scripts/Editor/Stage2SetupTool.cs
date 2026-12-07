@@ -448,10 +448,11 @@ namespace Rofurly.Editor
             Renderer ceilingRenderer = ceiling.GetComponent<Renderer>();
             if (ceilingRenderer != null)
             {
-                ceilingRenderer.shadowCastingMode = ShadowCastingMode.Off;
+                // Plafon memblokir Directional Light matahari agar tidak timbul garis bayangan diagonal aneh dari atap.
+                ceilingRenderer.shadowCastingMode = ShadowCastingMode.On;
             }
 
-            CreateBox(
+            GameObject ceilingLamp = CreateBox(
                 root.transform,
                 "CeilingLamp",
                 new Vector3(0f, WallHeight - 0.025f, 0f),
@@ -460,6 +461,12 @@ namespace Rofurly.Editor
                 mats.Lamp,
                 false
             );
+            Renderer lampRenderer = ceilingLamp.GetComponent<Renderer>();
+            if (lampRenderer != null)
+            {
+                // Matikan bayangan lampu plafon agar tidak melempar kotak bayangan ke dinding.
+                lampRenderer.shadowCastingMode = ShadowCastingMode.Off;
+            }
 
             GameObject roomLightObj = new GameObject("RoomLight");
             roomLightObj.transform.SetParent(root.transform, false);
@@ -467,8 +474,8 @@ namespace Rofurly.Editor
             Light roomLight = roomLightObj.AddComponent<Light>();
             roomLight.type = LightType.Point;
             roomLight.color = new Color(1f, 0.97f, 0.92f);
-            roomLight.intensity = 3.2f;
-            roomLight.range = Mathf.Max(width, length) * 2.2f;
+            roomLight.intensity = 4.8f;
+            roomLight.range = Mathf.Max(width, length) * 2.5f;
             roomLight.shadows = LightShadows.None;
 
             // 3. Grup Dinding
@@ -1173,6 +1180,7 @@ namespace Rofurly.Editor
             roomSo.FindProperty("lobbySpawnPoint").objectReferenceValue = lobbySpawnPoint;
             roomSo.FindProperty("playerController").objectReferenceValue = playerController;
             roomSo.FindProperty("legacyTestArena").objectReferenceValue = testArena;
+            roomSo.FindProperty("returnToLobbyKey").intValue = (int)KeyCode.Q;
             roomSo.ApplyModifiedPropertiesWithoutUndo();
         }
 

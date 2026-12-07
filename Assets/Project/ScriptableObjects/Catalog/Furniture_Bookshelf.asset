@@ -1,0 +1,23 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 8b264beaad09e2440830a5fa6c0cb4a7, type: 3}
+  m_Name: Furniture_Bookshelf
+  m_EditorClassIdentifier: 
+  id: bookshelf
+  displayName: Rak Buku
+  category: Penyimpanan
+  sizeLabel: "0.80 \xD7 0.35 \xD7 1.60 m"
+  description: Rak buku vertikal tipis dengan 4 kompartemen susun.
+  accentColor: {r: 0.55, g: 0.48, b: 0.84, a: 1}
+  icon: {fileID: 0}
+  prefab: {fileID: 6921328865048896224, guid: 1ebf0927c0c25f942b1f39509fca8b6a, type: 3}
+  boundsSize: {x: 0.8, y: 1.6, z: 0.35}

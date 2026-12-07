@@ -1,0 +1,24 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 8b264beaad09e2440830a5fa6c0cb4a7, type: 3}
+  m_Name: Furniture_BedSingle
+  m_EditorClassIdentifier: 
+  id: bed_single
+  displayName: Kasur Single
+  category: Tidur
+  sizeLabel: "2.00 \xD7 1.00 \xD7 0.55 m"
+  description: Kasur single lengkap dengan dipan kayu, sandaran kepala, bantal, dan
+    selimut.
+  accentColor: {r: 0.28, g: 0.55, b: 0.85, a: 1}
+  icon: {fileID: 0}
+  prefab: {fileID: 6263451581913069210, guid: d9ecddd4382245a46b9debcf9ecbb62d, type: 3}
+  boundsSize: {x: 1, y: 0.55, z: 2}

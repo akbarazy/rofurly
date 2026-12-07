@@ -19,9 +19,9 @@ File ini adalah panduan langkah demi langkah untuk Anda. Kita akan mengerjakan p
 - **Target selesai:** Saat tekan *Play*, Anda langsung menghadap menu pilih ukuran kamar; begitu salah satu diklik, Anda langsung masuk ke kamar tersebut.
 
 ## Tahap 3 — Daftar Furnitur, Menu Katalog & Inventory
-- [ ] Menyiapkan 6–8 furnitur dasar menggunakan bentuk sederhana bawaan Unity (balok/kotak berskala asli: kasur, lemari, meja belajar, kursi, nakas, rak buku) — aset 3D detail dibahas belakangan.
-- [ ] Membuat **Menu Katalog** (panel 3D melayang) untuk melihat daftar furnitur dan memasukkannya ke dalam *Inventory*.
-- [ ] Membuat **Menu Inventory** (panel 3D melayang) untuk melihat barang yang sudah dipilih, memilih barang yang mau ditaruh, atau menghapus barang dari *Inventory*.
+- [✅] Menyiapkan 6–8 furnitur dasar menggunakan bentuk sederhana bawaan Unity (balok/kotak berskala asli: kasur, lemari, meja belajar, kursi, nakas, rak buku) — aset 3D detail dibahas belakangan.
+- [✅] Membuat **Menu Katalog** (panel 3D melayang) untuk melihat daftar furnitur dan memasukkannya ke dalam *Inventory*.
+- [✅] Membuat **Menu Inventory** (panel 3D melayang) untuk melihat barang yang sudah dipilih, memilih barang yang mau ditaruh, atau menghapus barang dari *Inventory*.
 - **Target selesai:** Di dalam kamar, Anda bisa buka Katalog, pilih beberapa furnitur, lalu melihat atau menghapus daftar barang tersebut di *Inventory*.
 
 ## Tahap 4 — Menaruh Furnitur & Bayangan Pratinjau (Hijau / Merah)

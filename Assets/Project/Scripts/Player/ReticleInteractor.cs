@@ -26,6 +26,7 @@ namespace Rofurly.Player
 
         private Camera _camera;
         private WorldUIButton _currentHoveredButton;
+        private bool _hasActiveHover;
 
         /// <summary>Tombol World Space UI yang saat ini sedang dibidik oleh reticle.</summary>
         public WorldUIButton CurrentHoveredButton => _currentHoveredButton;
@@ -91,7 +92,7 @@ namespace Rofurly.Player
                 hitButton = hit.collider.GetComponentInParent<WorldUIButton>();
             }
 
-            if (hitButton != _currentHoveredButton)
+            if (hitButton != _currentHoveredButton || (_hasActiveHover && hitButton == null))
             {
                 if (_currentHoveredButton != null)
                 {
@@ -99,6 +100,7 @@ namespace Rofurly.Player
                 }
 
                 _currentHoveredButton = hitButton;
+                _hasActiveHover = _currentHoveredButton != null;
 
                 if (_currentHoveredButton != null)
                 {
@@ -121,10 +123,15 @@ namespace Rofurly.Player
 
         private void ClearCurrentHover()
         {
-            if (_currentHoveredButton != null)
+            if (_currentHoveredButton != null || _hasActiveHover)
             {
-                _currentHoveredButton.SetHovered(false);
+                if (_currentHoveredButton != null)
+                {
+                    _currentHoveredButton.SetHovered(false);
+                }
+
                 _currentHoveredButton = null;
+                _hasActiveHover = false;
                 UpdateReticleFeedback();
             }
         }
