@@ -11,11 +11,11 @@ TagManager:
   - 
   - Water
   - UI
-  - 
-  - 
-  - 
-  - 
-  - 
+  - Floor
+  - Wall
+  - Furniture
+  - DoorZone
+  - WorldUI
   - 
   - 
   - 

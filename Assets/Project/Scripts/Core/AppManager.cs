@@ -1,0 +1,110 @@
+using System;
+using UnityEngine;
+
+namespace Rofurly.Core
+{
+    /// <summary>
+    /// Pengelola pusat status (state) aplikasi dan penguncian kursor mouse.
+    /// Menggunakan pola Singleton agar skrip lain mudah membaca state saat ini.
+    /// </summary>
+    public class AppManager : MonoBehaviour
+    {
+        public static AppManager Instance { get; private set; }
+
+        [Header("Pengaturan Awal")]
+        [Tooltip("State awal saat Play Mode dimulai. Di Tahap 1 kita mulai di Explore agar bisa langsung berjalan.")]
+        [SerializeField] private AppState initialState = AppState.Explore;
+
+        /// <summary>State aplikasi yang sedang aktif saat ini.</summary>
+        public AppState CurrentState { get; private set; }
+
+        /// <summary>
+        /// Event yang otomatis memberi tahu skrip lain setiap kali AppState berubah.
+        /// </summary>
+        public event Action<AppState> OnStateChanged;
+
+        /// <summary>True jika pemain boleh berjalan menggunakan WASD.</summary>
+        public bool CanPlayerMove =>
+            CurrentState == AppState.Explore || CurrentState == AppState.Placing;
+
+        /// <summary>True jika pemain boleh memutar pandangan kamera dengan mouse.</summary>
+        public bool CanPlayerLook =>
+            CurrentState == AppState.Explore ||
+            CurrentState == AppState.Placing ||
+            CurrentState == AppState.RoomSelection ||
+            CurrentState == AppState.MenuOpen;
+
+        /// <summary>
+        /// True jika kursor seharusnya terkunci di tengah layar.
+        /// Di Rofurly, menu 3D melayang (World Space UI) juga dibidik memakai reticle tengah layar,
+        /// sehingga kursor tetap terkunci agar gerakan mouse selalu menggerakkan pandangan.
+        /// </summary>
+        public bool ShouldLockCursor => true;
+
+        private void Awake()
+        {
+            // Pastikan hanya ada satu AppManager di scene (Singleton pattern).
+            if (Instance != null && Instance != this)
+            {
+                Destroy(gameObject);
+                return;
+            }
+
+            Instance = this;
+        }
+
+        private void Start()
+        {
+            SetState(initialState);
+        }
+
+        private void Update()
+        {
+            // Di Unity Editor, menekan tombol Esc akan melepaskan kursor secara otomatis.
+            // Kode ini membuat pengguna bisa mengklik layar Game View lagi untuk mengunci kursor kembali.
+            if (ShouldLockCursor && Cursor.lockState != CursorLockMode.Locked && Input.GetMouseButtonDown(0))
+            {
+                ApplyCursorState(true);
+            }
+        }
+
+        private void OnDestroy()
+        {
+            if (Instance == this)
+            {
+                Instance = null;
+            }
+        }
+
+        /// <summary>
+        /// Mengubah state aplikasi dan menyesuaikan kondisi kursor mouse.
+        /// </summary>
+        public void SetState(AppState newState)
+        {
+            CurrentState = newState;
+            ApplyCursorState(ShouldLockCursor);
+            OnStateChanged?.Invoke(CurrentState);
+        }
+
+        /// <summary>
+        /// Mengunci atau membebaskan kursor mouse.
+        /// </summary>
+        private void ApplyCursorState(bool locked)
+        {
+            Cursor.lockState = locked ? CursorLockMode.Locked : CursorLockMode.None;
+            Cursor.visible = !locked;
+        }
+
+        /// <summary>
+        /// Menutup aplikasi dengan aman (bekerja baik di Unity Editor maupun hasil build .exe).
+        /// </summary>
+        public void QuitApplication()
+        {
+#if UNITY_EDITOR
+            UnityEditor.EditorApplication.isPlaying = false;
+#else
+            Application.Quit();
+#endif
+        }
+    }
+}
