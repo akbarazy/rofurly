@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using UnityEngine;
 using Rofurly.Core;
 using Rofurly.Furniture;
@@ -89,14 +90,34 @@ namespace Rofurly.Placement
         [Tooltip("Tinggi maksimal titik bidik pada dinding (meter) yang masih memproyeksikan furnitur rapat ke dinding.")]
         [SerializeField] private float maxWallSlideHeight = 1.5f;
 
+        [Tooltip("Jika aktif, Ghost Preview otomatis mentok rapi di sisi furnitur lain yang sudah terpasang (seperti saat merapat ke dinding).")]
+        [SerializeField] private bool clampToOtherFurniture = true;
+
+        [Tooltip("Jarak tipis (meter) antar furnitur saat mentok rapat agar tetap rapi dan bebas dari kedip merah.")]
+        [SerializeField] private float furnitureClampMargin = 0.005f;
+
         [Tooltip("Opsional: 0 = gerak bebas mulus. Isi mis. 0.25 atau 0.5 jika ingin mencoba snap sejajar garis keramik 50 cm.")]
         [SerializeField] private float gridSnapSize = 0f;
 
         [Header("Tombol Kontrol Mode Placing")]
         [SerializeField] private KeyCode rotateKey = KeyCode.R;
 
-        // Buffer tetap untuk OverlapBoxNonAlloc agar tidak memicu alokasi memori tiap frame.
+        private struct LocalForbiddenRect
+        {
+            public float MinX;
+            public float MaxX;
+            public float MinZ;
+            public float MaxZ;
+        }
+
+        private const float ClampBoundaryEpsilon = 0.0001f;
+
+        // Buffer tetap untuk OverlapBoxNonAlloc & perhitungan clamp furnitur agar tidak memicu alokasi memori tiap frame.
         private readonly Collider[] _overlapBuffer = new Collider[32];
+        private readonly List<PlacedFurniture> _placedFurnitureBuffer = new List<PlacedFurniture>(16);
+        private readonly List<LocalForbiddenRect> _forbiddenRectsBuffer = new List<LocalForbiddenRect>(16);
+        private readonly List<float> _candidateXBuffer = new List<float>(36);
+        private readonly List<float> _candidateZBuffer = new List<float>(36);
 
         private FurnitureData _activeData;
         private GhostPreview _ghostPreview;
@@ -190,6 +211,7 @@ namespace Rofurly.Placement
             validationPadding = Mathf.Clamp(validationPadding, 0f, 0.05f);
             wallClampMargin = Mathf.Clamp(wallClampMargin, 0f, 0.10f);
             maxWallSlideHeight = Mathf.Clamp(maxWallSlideHeight, 0.2f, 2.5f);
+            furnitureClampMargin = Mathf.Clamp(furnitureClampMargin, 0f, 0.10f);
             gridSnapSize = Mathf.Max(0f, gridSnapSize);
         }
 
@@ -497,15 +519,44 @@ namespace Rofurly.Placement
             Ray centerRay = playerCamera.ViewportPointToRay(new Vector3(0.5f, 0.5f, 0f));
             _debugRayOrigin = centerRay.origin;
 
-            if (Physics.Raycast(
+            bool hitFloor = Physics.Raycast(
                 centerRay,
                 out RaycastHit floorHit,
                 maxPlacementDistance,
                 floorLayerMask,
-                QueryTriggerInteraction.Ignore))
+                QueryTriggerInteraction.Ignore);
+
+            RaycastHit furnitureHit = default;
+            bool hitFurnitureSurface = clampToOtherFurniture &&
+                                       _furnitureLayer >= 0 &&
+                                       Physics.Raycast(
+                                           centerRay,
+                                           out furnitureHit,
+                                           maxPlacementDistance,
+                                           1 << _furnitureLayer,
+                                           QueryTriggerInteraction.Ignore);
+
+            bool useFurnitureSlide = hitFurnitureSurface &&
+                                     ((hitFloor && furnitureHit.distance < floorHit.distance) ||
+                                      (!hitFloor && furnitureHit.point.y <= _lastFloorY + maxWallSlideHeight));
+
+            if (hitFloor)
+            {
+                _lastFloorY = floorHit.point.y;
+            }
+
+            if (useFurnitureSlide)
+            {
+                // Ketika membidik furnitur lain yang sudah terpasang, proyeksikan ke lantai
+                // lalu rapatkan Ghost Preview ke sisi furnitur tersebut (serupa perilaku merapat ke dinding).
+                _hasFloorHit = true;
+                Vector3 projectedToFloor = BuildFurnitureSlideTarget(furnitureHit, out float extraPushAllowance);
+                _currentPosition = ApplyPlacementPositionConstraints(projectedToFloor, extraPushAllowance);
+                _debugRayEnd = furnitureHit.point;
+            }
+            else if (hitFloor)
             {
                 _hasFloorHit = true;
-                _lastFloorY = floorHit.point.y;
                 _currentPosition = ApplyPlacementPositionConstraints(floorHit.point);
                 _debugRayEnd = floorHit.point;
             }
@@ -694,48 +745,335 @@ namespace Rofurly.Placement
             return (dx * dx + dz * dz) < (checkRadius * checkRadius);
         }
 
-        private Vector3 ApplyPlacementPositionConstraints(Vector3 point)
+        private Vector3 BuildFurnitureSlideTarget(RaycastHit furnitureHit, out float extraPushAllowance)
         {
-            Vector3 result = ApplyOptionalGridSnap(point);
-            if (clampToRoomBounds)
+            extraPushAllowance = 0f;
+            Vector3 projected = new Vector3(furnitureHit.point.x, _lastFloorY, furnitureHit.point.z);
+
+            if (_activeData == null)
             {
-                result = ClampToActiveRoomBounds(result);
+                return projected;
             }
-            return result;
+
+            Transform roomTransform = RoomManager.Instance != null && RoomManager.Instance.CurrentRoom != null
+                ? RoomManager.Instance.CurrentRoom.transform
+                : null;
+
+            // Jika reticle mengenai sisi samping furnitur, geser titik target tepat keluar sejauh setengah dimensi
+            // Ghost Preview searah normal permukaan agar bayangan menempel mulus tanpa melompat.
+            if (Mathf.Abs(furnitureHit.normal.y) < 0.5f)
+            {
+                Vector3 horizontalNormal = new Vector3(furnitureHit.normal.x, 0f, furnitureHit.normal.z);
+                if (horizontalNormal.sqrMagnitude > 0.0001f)
+                {
+                    horizontalNormal.Normalize();
+                    GetProjectedHalfExtents(_activeData.BoundsSize, _currentRotationY, roomTransform, out float furnHalfX, out float furnHalfZ);
+
+                    Vector3 localNormal = roomTransform != null
+                        ? roomTransform.InverseTransformDirection(horizontalNormal)
+                        : horizontalNormal;
+                    localNormal.y = 0f;
+                    if (localNormal.sqrMagnitude > 0.0001f)
+                    {
+                        localNormal.Normalize();
+                    }
+
+                    float supportExtent = Mathf.Abs(localNormal.x) * furnHalfX + Mathf.Abs(localNormal.z) * furnHalfZ;
+                    projected += horizontalNormal * (supportExtent + furnitureClampMargin);
+                }
+
+                return projected;
+            }
+
+            // Jika reticle mengenai permukaan atas furnitur (mis. atas kasur/meja), izinkan solver
+            // mendorong keluar sejauh setengah sisi terpendek furnitur tersebut agar mulus keluar ke tepi terdekat.
+            PlacedFurniture hitFurniture = furnitureHit.collider != null
+                ? furnitureHit.collider.GetComponentInParent<PlacedFurniture>()
+                : null;
+            if (hitFurniture != null)
+            {
+                Vector3 otherSize = Vector3.Scale(hitFurniture.BoundsSize, AbsVector(hitFurniture.transform.lossyScale));
+                GetProjectedHalfExtents(otherSize, hitFurniture.transform.eulerAngles.y, roomTransform, out float otherHalfX, out float otherHalfZ);
+                extraPushAllowance = Mathf.Min(otherHalfX, otherHalfZ);
+            }
+
+            return projected;
         }
 
-        private Vector3 ClampToActiveRoomBounds(Vector3 worldPoint)
+        private Vector3 ApplyPlacementPositionConstraints(Vector3 point, float extraFurniturePushAllowance = 0f)
         {
+            Vector3 result = ApplyOptionalGridSnap(point);
+
             if (_activeData == null || RoomManager.Instance == null || RoomManager.Instance.CurrentRoom == null)
             {
-                return worldPoint;
+                return result;
             }
 
             RoomPreset room = RoomManager.Instance.CurrentRoom;
             Transform roomTransform = room.transform;
-            Vector3 localPos = roomTransform.InverseTransformPoint(worldPoint);
+            Vector3 localPos = roomTransform.InverseTransformPoint(result);
 
-            Vector2 interior = room.InteriorDimensions;
-            float roomHalfW = interior.x * 0.5f;
-            float roomHalfL = interior.y * 0.5f;
+            GetProjectedHalfExtents(_activeData.BoundsSize, _currentRotationY, roomTransform, out float furnHalfX, out float furnHalfZ);
 
-            // Hitung proyeksi setengah ukuran furnitur berdasarkan rotasi Y saat ini (0°, 90°, 180°, 270°).
-            float localYaw = Mathf.DeltaAngle(roomTransform.eulerAngles.y, _currentRotationY);
+            float roomMinX = float.NegativeInfinity;
+            float roomMaxX = float.PositiveInfinity;
+            float roomMinZ = float.NegativeInfinity;
+            float roomMaxZ = float.PositiveInfinity;
+
+            if (clampToRoomBounds)
+            {
+                Vector2 interior = room.InteriorDimensions;
+                float maxX = Mathf.Max(0f, interior.x * 0.5f - furnHalfX - wallClampMargin);
+                float maxZ = Mathf.Max(0f, interior.y * 0.5f - furnHalfZ - wallClampMargin);
+
+                roomMinX = -maxX;
+                roomMaxX = maxX;
+                roomMinZ = -maxZ;
+                roomMaxZ = maxZ;
+
+                localPos.x = Mathf.Clamp(localPos.x, roomMinX, roomMaxX);
+                localPos.z = Mathf.Clamp(localPos.z, roomMinZ, roomMaxZ);
+            }
+
+            if (clampToOtherFurniture)
+            {
+                Vector2 resolvedXZ = ResolveFurnitureCollisionInRoomSpace(
+                    room,
+                    new Vector2(localPos.x, localPos.z),
+                    localPos.y,
+                    furnHalfX,
+                    furnHalfZ,
+                    _activeData.BoundsSize.y,
+                    roomMinX,
+                    roomMaxX,
+                    roomMinZ,
+                    roomMaxZ,
+                    extraFurniturePushAllowance);
+
+                localPos.x = resolvedXZ.x;
+                localPos.z = resolvedXZ.y;
+            }
+
+            return roomTransform.TransformPoint(localPos);
+        }
+
+        private Vector2 ResolveFurnitureCollisionInRoomSpace(
+            RoomPreset room,
+            Vector2 targetXZ,
+            float ghostLocalY,
+            float furnHalfX,
+            float furnHalfZ,
+            float ghostHeight,
+            float roomMinX,
+            float roomMaxX,
+            float roomMinZ,
+            float roomMaxZ,
+            float extraPushAllowance)
+        {
+            _placedFurnitureBuffer.Clear();
+            room.GetComponentsInChildren(false, _placedFurnitureBuffer);
+
+            if (_placedFurnitureBuffer.Count == 0)
+            {
+                return targetXZ;
+            }
+
+            Transform roomTransform = room.transform;
+            _forbiddenRectsBuffer.Clear();
+
+            float ghostMinY = ghostLocalY;
+            float ghostMaxY = ghostLocalY + ghostHeight;
+
+            for (int i = 0; i < _placedFurnitureBuffer.Count; i++)
+            {
+                PlacedFurniture other = _placedFurnitureBuffer[i];
+                if (other == null || other == _relocatingFurniture || !other.gameObject.activeInHierarchy)
+                {
+                    continue;
+                }
+
+                if (_furnitureLayer >= 0 && other.gameObject.layer != _furnitureLayer)
+                {
+                    continue;
+                }
+
+                Vector3 otherSize = Vector3.Scale(other.BoundsSize, AbsVector(other.transform.lossyScale));
+                Vector3 otherLocalCenter = roomTransform.InverseTransformPoint(other.WorldBoundsCenter);
+
+                float otherMinY = otherLocalCenter.y - otherSize.y * 0.5f;
+                float otherMaxY = otherLocalCenter.y + otherSize.y * 0.5f;
+                if (ghostMaxY <= otherMinY + 0.01f || ghostMinY >= otherMaxY - 0.01f)
+                {
+                    continue;
+                }
+
+                GetProjectedHalfExtents(otherSize, other.transform.eulerAngles.y, roomTransform, out float otherHalfX, out float otherHalfZ);
+
+                float expandX = otherHalfX + furnHalfX + furnitureClampMargin;
+                float expandZ = otherHalfZ + furnHalfZ + furnitureClampMargin;
+
+                _forbiddenRectsBuffer.Add(new LocalForbiddenRect
+                {
+                    MinX = otherLocalCenter.x - expandX,
+                    MaxX = otherLocalCenter.x + expandX,
+                    MinZ = otherLocalCenter.z - expandZ,
+                    MaxZ = otherLocalCenter.z + expandZ
+                });
+            }
+
+            if (_forbiddenRectsBuffer.Count == 0 || !IsInsideAnyForbiddenRect(targetXZ.x, targetXZ.y))
+            {
+                return targetXZ;
+            }
+
+            // Kumpulkan seluruh garis batas X & Z yang valid (batas ruangan + sisi-sisi furnitur terpasang).
+            // Titik bebas terdekat dari target pada ruang persegi panjang selalu berada pada proyeksi sisi atau sudut perpotongannya.
+            _candidateXBuffer.Clear();
+            _candidateZBuffer.Clear();
+
+            if (clampToRoomBounds)
+            {
+                _candidateXBuffer.Add(roomMinX);
+                _candidateXBuffer.Add(roomMaxX);
+                _candidateZBuffer.Add(roomMinZ);
+                _candidateZBuffer.Add(roomMaxZ);
+            }
+
+            for (int i = 0; i < _forbiddenRectsBuffer.Count; i++)
+            {
+                LocalForbiddenRect rect = _forbiddenRectsBuffer[i];
+
+                if (rect.MinX >= roomMinX - ClampBoundaryEpsilon && rect.MinX <= roomMaxX + ClampBoundaryEpsilon)
+                {
+                    _candidateXBuffer.Add(Mathf.Clamp(rect.MinX, roomMinX, roomMaxX));
+                }
+
+                if (rect.MaxX >= roomMinX - ClampBoundaryEpsilon && rect.MaxX <= roomMaxX + ClampBoundaryEpsilon)
+                {
+                    _candidateXBuffer.Add(Mathf.Clamp(rect.MaxX, roomMinX, roomMaxX));
+                }
+
+                if (rect.MinZ >= roomMinZ - ClampBoundaryEpsilon && rect.MinZ <= roomMaxZ + ClampBoundaryEpsilon)
+                {
+                    _candidateZBuffer.Add(Mathf.Clamp(rect.MinZ, roomMinZ, roomMaxZ));
+                }
+
+                if (rect.MaxZ >= roomMinZ - ClampBoundaryEpsilon && rect.MaxZ <= roomMaxZ + ClampBoundaryEpsilon)
+                {
+                    _candidateZBuffer.Add(Mathf.Clamp(rect.MaxZ, roomMinZ, roomMaxZ));
+                }
+            }
+
+            float maxPushDistance = Mathf.Sqrt(furnHalfX * furnHalfX + furnHalfZ * furnHalfZ) +
+                                    furnitureClampMargin + 0.05f + Mathf.Max(0f, extraPushAllowance);
+            float bestDistSq = maxPushDistance * maxPushDistance;
+            Vector2 bestPos = targetXZ;
+            bool foundBest = false;
+
+            // 1. Cek proyeksi tegak lurus ke tiap sisi vertikal (x = cx, z = target.z).
+            for (int i = 0; i < _candidateXBuffer.Count; i++)
+            {
+                TryEvaluateClampCandidate(_candidateXBuffer[i], targetXZ.y, targetXZ, roomMinX, roomMaxX, roomMinZ, roomMaxZ, ref bestDistSq, ref bestPos, ref foundBest);
+            }
+
+            // 2. Cek proyeksi tegak lurus ke tiap sisi horizontal (x = target.x, z = cz).
+            for (int j = 0; j < _candidateZBuffer.Count; j++)
+            {
+                TryEvaluateClampCandidate(targetXZ.x, _candidateZBuffer[j], targetXZ, roomMinX, roomMaxX, roomMinZ, roomMaxZ, ref bestDistSq, ref bestPos, ref foundBest);
+            }
+
+            // 3. Cek seluruh sudut perpotongan (berguna saat merapat di sudut antara 2 furnitur atau furnitur + dinding).
+            for (int i = 0; i < _candidateXBuffer.Count; i++)
+            {
+                float cx = _candidateXBuffer[i];
+                float dx = cx - targetXZ.x;
+                if (dx * dx > bestDistSq)
+                {
+                    continue;
+                }
+
+                for (int j = 0; j < _candidateZBuffer.Count; j++)
+                {
+                    TryEvaluateClampCandidate(cx, _candidateZBuffer[j], targetXZ, roomMinX, roomMaxX, roomMinZ, roomMaxZ, ref bestDistSq, ref bestPos, ref foundBest);
+                }
+            }
+
+            return foundBest ? bestPos : targetXZ;
+        }
+
+        private void TryEvaluateClampCandidate(
+            float cx,
+            float cz,
+            Vector2 targetXZ,
+            float roomMinX,
+            float roomMaxX,
+            float roomMinZ,
+            float roomMaxZ,
+            ref float bestDistSq,
+            ref Vector2 bestPos,
+            ref bool foundBest)
+        {
+            if (cx < roomMinX - ClampBoundaryEpsilon || cx > roomMaxX + ClampBoundaryEpsilon ||
+                cz < roomMinZ - ClampBoundaryEpsilon || cz > roomMaxZ + ClampBoundaryEpsilon)
+            {
+                return;
+            }
+
+            float dx = cx - targetXZ.x;
+            float dz = cz - targetXZ.y;
+            float distSq = dx * dx + dz * dz;
+            if (distSq > bestDistSq)
+            {
+                return;
+            }
+
+            if (IsInsideAnyForbiddenRect(cx, cz))
+            {
+                return;
+            }
+
+            bestDistSq = distSq;
+            bestPos = new Vector2(cx, cz);
+            foundBest = true;
+        }
+
+        private bool IsInsideAnyForbiddenRect(float x, float z)
+        {
+            for (int i = 0; i < _forbiddenRectsBuffer.Count; i++)
+            {
+                LocalForbiddenRect rect = _forbiddenRectsBuffer[i];
+                if (x > rect.MinX + ClampBoundaryEpsilon &&
+                    x < rect.MaxX - ClampBoundaryEpsilon &&
+                    z > rect.MinZ + ClampBoundaryEpsilon &&
+                    z < rect.MaxZ - ClampBoundaryEpsilon)
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        private static void GetProjectedHalfExtents(
+            Vector3 boundsSize,
+            float worldRotationY,
+            Transform referenceTransform,
+            out float halfX,
+            out float halfZ)
+        {
+            float referenceYaw = referenceTransform != null ? referenceTransform.eulerAngles.y : 0f;
+            float localYaw = Mathf.DeltaAngle(referenceYaw, worldRotationY);
             float rad = localYaw * Mathf.Deg2Rad;
             float absCos = Mathf.Abs(Mathf.Cos(rad));
             float absSin = Mathf.Abs(Mathf.Sin(rad));
 
-            Vector3 bounds = _activeData.BoundsSize;
-            float furnHalfX = (bounds.x * 0.5f) * absCos + (bounds.z * 0.5f) * absSin;
-            float furnHalfZ = (bounds.x * 0.5f) * absSin + (bounds.z * 0.5f) * absCos;
+            halfX = (boundsSize.x * 0.5f) * absCos + (boundsSize.z * 0.5f) * absSin;
+            halfZ = (boundsSize.x * 0.5f) * absSin + (boundsSize.z * 0.5f) * absCos;
+        }
 
-            float maxX = Mathf.Max(0f, roomHalfW - furnHalfX - wallClampMargin);
-            float maxZ = Mathf.Max(0f, roomHalfL - furnHalfZ - wallClampMargin);
-
-            localPos.x = Mathf.Clamp(localPos.x, -maxX, maxX);
-            localPos.z = Mathf.Clamp(localPos.z, -maxZ, maxZ);
-
-            return roomTransform.TransformPoint(localPos);
+        private static Vector3 AbsVector(Vector3 value)
+        {
+            return new Vector3(Mathf.Abs(value.x), Mathf.Abs(value.y), Mathf.Abs(value.z));
         }
 
         private Vector3 ApplyOptionalGridSnap(Vector3 point)
