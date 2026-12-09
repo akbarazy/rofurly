@@ -33,12 +33,12 @@ File ini adalah panduan langkah demi langkah untuk Anda. Kita akan mengerjakan p
 - **Target selesai:** Anda bisa memilih barang dari *Inventory*, memutarnya, melihat perubahan warna hijau/merah, dan menaruhnya ke kamar.
 
 ## Tahap 5 — Edit Barang di Kamar, Reset Ruangan & Keluar Aplikasi
-- [ ] Menambahkan kontrol cepat saat titik bidik diarahkan ke furnitur yang sudah terpasang:
-  - `E` — Pindahkan posisi barang.
-  - `R` — Putar arah barang.
-  - `Q` — Kembalikan barang ke *Inventory*.
-  - `X` — Hapus barang dari kamar.
-- [ ] Membuat **Menu Pause** (panel 3D melayang) yang berisi tombol **Lanjut**, **Reset Ruangan** (kosongkan semua barang sekaligus), dan **Keluar Aplikasi (Exit)**.
+- [✅] Menambahkan kontrol edit saat titik bidik diarahkan ke furnitur yang sudah terpasang (`Klik Kiri` untuk mengangkat kembali menjadi *Ghost Preview*):
+  - `Klik Kiri` — Taruh di posisi baru (jika Hijau).
+  - `R` — Putar arah barang `90°`.
+  - `Klik Kanan` — Batalkan pemindahan (kembali ke posisi & rotasi semula).
+  - `E` — Kembalikan barang ke *Inventory* (hapus permanen dilakukan dari *Inventory*).
+- [✅] Membuat **Menu Pause** (panel 3D melayang, *toggle* dengan `Q` atau `Esc` saat tidak membawa *Ghost Preview*) yang berisi tombol **Reset Ruangan** (kosongkan semua barang sekaligus), **Ganti Ruangan**, dan **Keluar Aplikasi (Exit)**.
 - **Target selesai:** Semua fitur utama Versi 1 berfungsi lengkap dari awal sampai akhir.
 
 ## Tahap 6 — Uji Coba Akhir & Build Aplikasi (.exe)

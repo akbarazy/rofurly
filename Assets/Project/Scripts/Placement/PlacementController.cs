@@ -102,6 +102,9 @@ namespace Rofurly.Placement
         [Header("Tombol Kontrol Mode Placing")]
         [SerializeField] private KeyCode rotateKey = KeyCode.R;
 
+        [Tooltip("Kembalikan furnitur yang sedang diangkat dari kamar ke Inventory (khusus mode edit/relokasi).")]
+        [SerializeField] private KeyCode returnToInventoryKey = KeyCode.E;
+
         private struct LocalForbiddenRect
         {
             public float MinX;
@@ -132,6 +135,7 @@ namespace Rofurly.Placement
         private bool _isValid;
         private PlacementInvalidReason _invalidReason = PlacementInvalidReason.None;
         private int _placementStartFrame = -1;
+        private int _lastHandledActionFrame = -1;
         private string _lastDisplayedHint;
 
         // Data bantu untuk menggambar Gizmos di jendela Scene saat Play Mode.
@@ -147,6 +151,12 @@ namespace Rofurly.Placement
 
         /// <summary>True jika pemain sedang aktif membawa Ghost Preview.</summary>
         public bool IsPlacing => _activeData != null && _ghostPreview != null;
+
+        /// <summary>True jika mode Placing saat ini sedang memindahkan furnitur yang sudah terpasang.</summary>
+        public bool IsRelocating => _relocatingFurniture != null;
+
+        /// <summary>Nomor frame saat mode Placing terakhir kali menyelesaikan/membatalkan aksi (mencegah bentrok tombol di frame yang sama).</summary>
+        public int LastHandledActionFrame => _lastHandledActionFrame;
 
         /// <summary>Data furnitur yang sedang dibawa dalam mode Placing.</summary>
         public FurnitureData ActiveFurnitureData => _activeData;
@@ -236,21 +246,32 @@ namespace Rofurly.Placement
             // 2. Hitung posisi dari Raycast lantai + cek tabrakan OverlapBox + update warna Hijau/Merah.
             UpdateGhostPoseAndValidation();
 
-            // Abaikan klik pada frame yang sama saat tombol 'TARUH' di Inventory baru saja diklik,
-            // agar klik tombol UI tidak langsung memasang barang di frame yang sama.
+            // Abaikan klik/aksi pada frame yang sama saat tombol 'TARUH' di Inventory atau 'Klik Kiri' pada furnitur baru saja ditekan,
+            // agar klik tersebut tidak langsung memasang barang di frame yang sama.
             if (Time.frameCount <= _placementStartFrame)
             {
                 return;
             }
 
-            // 3. Batal penempatan hanya dengan Klik Kanan (aktif hanya ketika sedang membawa furnitur).
+            // 3. Khusus furnitur lama yang diangkat dari kamar (Klik Kiri):
+            //    [E] kembalikan ke Inventory (tombol Q khusus Pause di Explore dan tidak aktif saat Ghost Preview).
+            if (_relocatingFurniture != null &&
+                returnToInventoryKey != KeyCode.None &&
+                Input.GetKeyDown(returnToInventoryKey))
+            {
+                ReturnRelocatingFurnitureToInventory();
+                return;
+            }
+
+            // 4. Batal penempatan/edit dengan Klik Kanan (barang baru tetap di Inventory; barang lama kembali ke posisi semula).
             if (Input.GetMouseButtonDown(1))
             {
+                _lastHandledActionFrame = Time.frameCount;
                 CancelPlacement(true);
                 return;
             }
 
-            // 4. Konfirmasi pasang dengan Klik Kiri (hanya saat kursor terkunci & bukan klik fokus ulang layar).
+            // 5. Konfirmasi pasang dengan Klik Kiri (hanya saat kursor terkunci & bukan klik fokus ulang layar).
             bool canConfirmClick = Cursor.lockState == CursorLockMode.Locked &&
                                    (AppManager.Instance == null || !AppManager.Instance.JustRelockedCursorThisFrame);
 
@@ -262,7 +283,7 @@ namespace Rofurly.Placement
                 }
                 else
                 {
-                    Debug.Log($"[PlacementController] Tidak bisa ditaruh di posisi ini: {GetShortReasonLabel(_invalidReason)}");
+                    Debug.Log($"[PlacementController] Tidak bisa ditaruh di posisi ini: {GetInvalidReasonLabel(_invalidReason)}");
                 }
             }
         }
@@ -344,7 +365,8 @@ namespace Rofurly.Placement
             _lastDisplayedHint = null;
             _lastFloorY = _relocateOriginalPosition.y;
 
-            // Sembunyikan sementara objek asli agar collider-nya tidak memblokir posisi pemindahannya sendiri.
+            // Matikan sorotan & sembunyikan sementara objek asli agar collider-nya tidak memblokir pemindahannya sendiri.
+            _relocatingFurniture.SetHighlighted(false);
             _relocatingFurniture.gameObject.SetActive(false);
             Physics.SyncTransforms();
 
@@ -356,6 +378,120 @@ namespace Rofurly.Placement
             }
 
             UpdateGhostPoseAndValidation();
+            Debug.Log($"[PlacementController] Mode Edit aktif untuk '{_activeData.DisplayName}'. [R] Putar, [Klik Kiri] Taruh, [Klik Kanan] Batal, [E] Simpan ke Inventory.");
+            return true;
+        }
+
+        /// <summary>
+        /// Mengembalikan furnitur lama yang sedang diangkat (Ghost Preview) ke Inventory lalu menghapusnya dari kamar.
+        /// </summary>
+        public void ReturnRelocatingFurnitureToInventory()
+        {
+            if (_relocatingFurniture == null || _activeData == null)
+            {
+                return;
+            }
+
+            if (InventoryManager.Instance == null)
+            {
+                Debug.LogWarning("[PlacementController] InventoryManager tidak ditemukan untuk menyimpan furnitur!", this);
+                return;
+            }
+
+            _lastHandledActionFrame = Time.frameCount;
+
+            FurnitureData data = _activeData;
+            PlacedFurniture target = _relocatingFurniture;
+            string furnitureName = data.DisplayName;
+
+            if (!InventoryManager.Instance.AddItem(data, 1))
+            {
+                return;
+            }
+
+            int newQty = InventoryManager.Instance.GetQuantity(data);
+
+            _relocatingFurniture = null;
+            Destroy(target.gameObject);
+            CleanupGhostObject();
+
+            _activeData = null;
+            _isValid = false;
+            _invalidReason = PlacementInvalidReason.None;
+            _lastDisplayedHint = null;
+
+            Physics.SyncTransforms();
+
+            if (AppManager.Instance != null && AppManager.Instance.CurrentState == AppState.Placing)
+            {
+                AppManager.Instance.SetState(AppState.Explore);
+            }
+
+            if (hudHintUI != null)
+            {
+                hudHintUI.ShowTemporaryMessage($"{furnitureName} dikembalikan ke Inventory (Total: {newQty}).", 1.8f);
+            }
+
+            Debug.Log($"[PlacementController] '{furnitureName}' dikembalikan ke Inventory (Total: {newQty}).");
+        }
+
+        /// <summary>
+        /// Mencoba memutar furnitur yang sudah terpasang di tempatnya (Tahap 5 — tombol R saat Explore).
+        /// Rotasi hanya diterapkan jika posisi baru tidak menabrak dinding, furnitur lain, DoorZone, atau pemain.
+        /// </summary>
+        public bool TryRotatePlacedFurniture(
+            PlacedFurniture furniture,
+            float angleDegrees,
+            out PlacementInvalidReason invalidReason)
+        {
+            invalidReason = PlacementInvalidReason.None;
+
+            if (furniture == null)
+            {
+                return false;
+            }
+
+            ResolveDefaultReferences();
+            CacheLayerIndices();
+
+            Vector3 currentPos = furniture.transform.position;
+            float nextYaw = Mathf.Repeat(furniture.transform.eulerAngles.y + angleDegrees, 360f);
+            Quaternion nextRotation = Quaternion.Euler(0f, nextYaw, 0f);
+            Vector3 boundsSize = Vector3.Scale(furniture.BoundsSize, AbsVector(furniture.transform.lossyScale));
+
+            if (clampToRoomBounds && RoomManager.Instance != null && RoomManager.Instance.CurrentRoom != null)
+            {
+                RoomPreset room = RoomManager.Instance.CurrentRoom;
+                Transform roomTransform = room.transform;
+                Vector3 localPos = roomTransform.InverseTransformPoint(currentPos);
+                GetProjectedHalfExtents(boundsSize, nextYaw, roomTransform, out float furnHalfX, out float furnHalfZ);
+
+                float halfRoomX = room.InteriorDimensions.x * 0.5f;
+                float halfRoomZ = room.InteriorDimensions.y * 0.5f;
+                const float tolerance = 0.005f;
+
+                if (Mathf.Abs(localPos.x) + furnHalfX > halfRoomX + tolerance ||
+                    Mathf.Abs(localPos.z) + furnHalfZ > halfRoomZ + tolerance)
+                {
+                    invalidReason = PlacementInvalidReason.BlockedByWall;
+                    return false;
+                }
+            }
+
+            bool isValid = EvaluatePlacementValidity(
+                currentPos,
+                nextRotation,
+                boundsSize,
+                out invalidReason,
+                furniture);
+
+            if (!isValid)
+            {
+                return false;
+            }
+
+            furniture.transform.rotation = nextRotation;
+            Physics.SyncTransforms();
             return true;
         }
 
@@ -365,7 +501,8 @@ namespace Rofurly.Placement
         public void CancelPlacement(bool returnToExploreState = true)
         {
             FurnitureData cancelledData = _activeData;
-            bool wasPlacing = IsPlacing || _relocatingFurniture != null;
+            bool wasRelocating = _relocatingFurniture != null;
+            bool wasPlacing = IsPlacing || wasRelocating;
 
             // Jika sedang memindahkan furnitur lama (Tahap 5), kembalikan ke posisi semula.
             if (_relocatingFurniture != null)
@@ -396,7 +533,10 @@ namespace Rofurly.Placement
 
             if (wasPlacing && cancelledData != null)
             {
-                Debug.Log($"[PlacementController] Penempatan '{cancelledData.DisplayName}' dibatalkan (barang tetap di Inventory).");
+                string logDetail = wasRelocating
+                    ? $"Pemindahan '{cancelledData.DisplayName}' dibatalkan (dikembalikan ke posisi semula)."
+                    : $"Penempatan '{cancelledData.DisplayName}' dibatalkan (barang tetap di Inventory).";
+                Debug.Log($"[PlacementController] {logDetail}");
                 OnPlacementCancelled?.Invoke(cancelledData);
             }
         }
@@ -456,6 +596,8 @@ namespace Rofurly.Placement
 
             // Sinkronkan Physics agar BoxCollider furnitur yang baru dipasang langsung aktif untuk pengecekan berikutnya.
             Physics.SyncTransforms();
+
+            _lastHandledActionFrame = Time.frameCount;
 
             string placedName = _activeData.DisplayName;
             CleanupGhostObject();
@@ -626,7 +768,8 @@ namespace Rofurly.Placement
             Vector3 worldPosition,
             Quaternion worldRotation,
             Vector3 boundsSize,
-            out PlacementInvalidReason reason)
+            out PlacementInvalidReason reason,
+            PlacedFurniture ignoreFurniture = null)
         {
             Vector3 boxCenter = worldPosition + worldRotation * new Vector3(0f, boundsSize.y * 0.5f, 0f);
             Vector3 halfExtents = new Vector3(
@@ -662,8 +805,13 @@ namespace Rofurly.Placement
                     continue;
                 }
 
-                // Jangan hitung tabrakan dengan furnitur lama yang sedang dipindahkan (Tahap 5).
+                // Jangan hitung tabrakan dengan furnitur lama yang sedang dipindahkan/diputar (Tahap 5).
                 if (_relocatingFurniture != null && col.transform.IsChildOf(_relocatingFurniture.transform))
+                {
+                    continue;
+                }
+
+                if (ignoreFurniture != null && col.transform.IsChildOf(ignoreFurniture.transform))
                 {
                     continue;
                 }
@@ -1107,13 +1255,27 @@ namespace Rofurly.Placement
             }
 
             string hint;
-            if (_isValid)
+            if (_relocatingFurniture != null)
             {
-                hint = $"[HIJAU — {_activeData.DisplayName} Siap Dipasang]   [R] Putar 90°   |   [Klik Kiri] Taruh   |   [Klik Kanan] Batal";
+                if (_isValid)
+                {
+                    hint = $"[HIJAU — Edit {_activeData.DisplayName}]   [R] Putar 90°   |   [Klik Kiri] Taruh   |   [Klik Kanan] Batal   |   [E] Simpan ke Inventory";
+                }
+                else
+                {
+                    hint = $"[MERAH — {GetInvalidReasonLabel(_invalidReason)}]   [R] Putar 90°   |   [Klik Kanan] Batal   |   [E] Simpan ke Inventory";
+                }
             }
             else
             {
-                hint = $"[MERAH — {GetShortReasonLabel(_invalidReason)}]   [R] Putar 90°   |   [Klik Kanan] Batal";
+                if (_isValid)
+                {
+                    hint = $"[HIJAU — {_activeData.DisplayName} Siap Dipasang]   [R] Putar 90°   |   [Klik Kiri] Taruh   |   [Klik Kanan] Batal";
+                }
+                else
+                {
+                    hint = $"[MERAH — {GetInvalidReasonLabel(_invalidReason)}]   [R] Putar 90°   |   [Klik Kanan] Batal";
+                }
             }
 
             if (hint != _lastDisplayedHint)
@@ -1123,7 +1285,10 @@ namespace Rofurly.Placement
             }
         }
 
-        private static string GetShortReasonLabel(PlacementInvalidReason reason)
+        /// <summary>
+        /// Mengembalikan teks penjelasan bahasa Indonesia untuk penyebab posisi/rotasi furnitur tidak valid.
+        /// </summary>
+        public static string GetInvalidReasonLabel(PlacementInvalidReason reason)
         {
             switch (reason)
             {
@@ -1141,6 +1306,8 @@ namespace Rofurly.Placement
                     return "Posisi tidak valid";
             }
         }
+
+        private static string GetShortReasonLabel(PlacementInvalidReason reason) => GetInvalidReasonLabel(reason);
 
         private void HandleItemSelectedForPlacement(FurnitureData data)
         {

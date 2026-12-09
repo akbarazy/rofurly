@@ -34,9 +34,9 @@ namespace Rofurly.Room
         [Tooltip("Opsional: TestArena dari Tahap 1 akan dimatikan otomatis agar tidak mengganggu.")]
         [SerializeField] private GameObject legacyTestArena;
 
-        [Header("Pintasan Ganti Ukuran Kamar")]
-        [Tooltip("Tombol pintas di mode Explore untuk kembali ke layar pilih ukuran kamar (default: Q).")]
-        [SerializeField] private KeyCode returnToLobbyKey = KeyCode.Q;
+        [Header("Pintasan Ganti Ukuran Kamar (Opsional)")]
+        [Tooltip("Mulai Tahap 5, Ganti Ruangan berada di Menu Pause (Q / Esc) agar tombol Q tidak bentrok.")]
+        [SerializeField] private KeyCode returnToLobbyKey = KeyCode.None;
 
         /// <summary>Ruangan yang saat ini sedang aktif di scene (null jika masih di Lobby).</summary>
         public RoomPreset CurrentRoom { get; private set; }
@@ -49,6 +49,9 @@ namespace Rofurly.Room
 
         /// <summary>Dipicu setiap kali pemain kembali ke Layar Awal (Lobby).</summary>
         public event Action OnReturnedToLobby;
+
+        /// <summary>Dipicu setelah seluruh furnitur di ruangan aktif dibersihkan (Reset Ruangan).</summary>
+        public event Action<int> OnRoomFurnitureCleared;
 
         private void Awake()
         {
@@ -88,7 +91,7 @@ namespace Rofurly.Room
                 return;
             }
 
-            // Saat sedang jalan-jalan di dalam kamar, tekan M untuk kembali memilih ukuran kamar lain.
+            // Pintasan opsional kembali ke Lobby (dinonaktifkan di Tahap 5 karena pindah ke Menu Pause).
             if (AppManager.Instance.CurrentState == AppState.Explore &&
                 returnToLobbyKey != KeyCode.None &&
                 Input.GetKeyDown(returnToLobbyKey))
@@ -201,14 +204,27 @@ namespace Rofurly.Room
         }
 
         /// <summary>
-        /// Mengosongkan semua furnitur yang sudah ditaruh di ruangan saat ini (untuk Tahap 5).
+        /// Mengembalikan jumlah furnitur yang saat ini terpasang di ruangan aktif.
         /// </summary>
-        public void ClearCurrentRoomFurniture()
+        public int GetCurrentRoomFurnitureCount()
         {
-            if (CurrentRoom != null)
+            return CurrentRoom != null ? CurrentRoom.GetPlacedFurnitureCount() : 0;
+        }
+
+        /// <summary>
+        /// Mengosongkan semua furnitur yang sudah ditaruh di ruangan saat ini (Tahap 5 — Reset Ruangan).
+        /// Mengembalikan jumlah furnitur yang dihapus.
+        /// </summary>
+        public int ClearCurrentRoomFurniture()
+        {
+            if (CurrentRoom == null)
             {
-                CurrentRoom.ClearAllFurniture();
+                return 0;
             }
+
+            int removedCount = CurrentRoom.ClearAllFurniture();
+            OnRoomFurnitureCleared?.Invoke(removedCount);
+            return removedCount;
         }
 
         private void EnterLobbyState()

@@ -29,6 +29,8 @@ namespace Rofurly.UI
         [SerializeField] private float highlightScale = 1.45f;
 
         private string _customHint;
+        private string _temporaryMessage;
+        private float _temporaryMessageTimer;
 
         private void Awake()
         {
@@ -41,10 +43,21 @@ namespace Rofurly.UI
             {
                 AppManager.Instance.OnStateChanged += HandleStateChanged;
             }
+
+            if (WorldSpaceMenuController.Instance != null)
+            {
+                WorldSpaceMenuController.Instance.OnActiveMenuChanged += HandleActiveMenuChanged;
+            }
         }
 
         private void Start()
         {
+            if (WorldSpaceMenuController.Instance != null)
+            {
+                WorldSpaceMenuController.Instance.OnActiveMenuChanged -= HandleActiveMenuChanged;
+                WorldSpaceMenuController.Instance.OnActiveMenuChanged += HandleActiveMenuChanged;
+            }
+
             if (AppManager.Instance != null)
             {
                 // Pastikan terdaftar jika OnEnable berjalan sebelum AppManager.Awake().
@@ -64,11 +77,40 @@ namespace Rofurly.UI
             {
                 AppManager.Instance.OnStateChanged -= HandleStateChanged;
             }
+
+            if (WorldSpaceMenuController.Instance != null)
+            {
+                WorldSpaceMenuController.Instance.OnActiveMenuChanged -= HandleActiveMenuChanged;
+            }
+        }
+
+        private void HandleActiveMenuChanged(WorldMenuType activeMenu)
+        {
+            RefreshCurrentStateDisplay();
+        }
+
+        private void Update()
+        {
+            if (_temporaryMessageTimer > 0f)
+            {
+                _temporaryMessageTimer -= Time.unscaledDeltaTime;
+                if (_temporaryMessageTimer <= 0f)
+                {
+                    _temporaryMessageTimer = 0f;
+                    _temporaryMessage = null;
+                    RefreshCurrentStateDisplay();
+                }
+            }
         }
 
         private void HandleStateChanged(AppState newState)
         {
             _customHint = null;
+            if (newState == AppState.Placing || newState == AppState.RoomSelection)
+            {
+                _temporaryMessage = null;
+                _temporaryMessageTimer = 0f;
+            }
             RefreshHintDisplay(newState);
         }
 
@@ -105,11 +147,7 @@ namespace Rofurly.UI
         public void SetHint(string message)
         {
             _customHint = message;
-            AppState currentState = AppManager.Instance != null
-                ? AppManager.Instance.CurrentState
-                : AppState.Explore;
-
-            RefreshHintDisplay(currentState);
+            RefreshCurrentStateDisplay();
         }
 
         /// <summary>
@@ -120,6 +158,42 @@ namespace Rofurly.UI
             SetHint(null);
         }
 
+        /// <summary>
+        /// Menampilkan pesan umpan balik singkat (notifikasi sementara) di HUD bawah selama beberapa detik,
+        /// misalnya saat furnitur diputar, disimpan ke Inventory, dihapus, atau ruangan di-reset.
+        /// </summary>
+        public void ShowTemporaryMessage(string message, float durationSeconds = 2.0f)
+        {
+            if (string.IsNullOrEmpty(message))
+            {
+                ClearTemporaryMessage();
+                return;
+            }
+
+            _temporaryMessage = message;
+            _temporaryMessageTimer = Mathf.Max(0.25f, durationSeconds);
+            RefreshCurrentStateDisplay();
+        }
+
+        /// <summary>
+        /// Menghapus pesan umpan balik sementara lebih awal.
+        /// </summary>
+        public void ClearTemporaryMessage()
+        {
+            _temporaryMessage = null;
+            _temporaryMessageTimer = 0f;
+            RefreshCurrentStateDisplay();
+        }
+
+        private void RefreshCurrentStateDisplay()
+        {
+            AppState currentState = AppManager.Instance != null
+                ? AppManager.Instance.CurrentState
+                : AppState.Explore;
+
+            RefreshHintDisplay(currentState);
+        }
+
         private void RefreshHintDisplay(AppState state)
         {
             if (hintText == null)
@@ -127,9 +201,19 @@ namespace Rofurly.UI
                 return;
             }
 
-            string finalMessage = !string.IsNullOrEmpty(_customHint)
-                ? _customHint
-                : GetDefaultHintForState(state);
+            string finalMessage;
+            if (!string.IsNullOrEmpty(_temporaryMessage) && _temporaryMessageTimer > 0f)
+            {
+                finalMessage = _temporaryMessage;
+            }
+            else if (!string.IsNullOrEmpty(_customHint))
+            {
+                finalMessage = _customHint;
+            }
+            else
+            {
+                finalMessage = GetDefaultHintForState(state);
+            }
 
             bool hasMessage = !string.IsNullOrEmpty(finalMessage);
             if (hintContainer != null)
@@ -147,9 +231,14 @@ namespace Rofurly.UI
                 case AppState.RoomSelection:
                     return "[Mouse] Arahkan titik bidik ke panel menu   |   [Klik Kiri] Pilih ukuran kamar";
                 case AppState.Explore:
-                    return "[WASD] Jalan   |   [E] Inventory   |   [Q] Ganti Kamar";
+                    return "[WASD] Jalan   |   [E] Inventory   |   [Q / Esc] Pause   |   [Klik Kiri] Edit furnitur";
                 case AppState.MenuOpen:
-                    return "[Klik Kiri] Pilih   |   [E] Tutup Menu";
+                    if (WorldSpaceMenuController.Instance != null &&
+                        WorldSpaceMenuController.Instance.ActiveMenu == WorldMenuType.Pause)
+                    {
+                        return "[Klik Kiri] Pilih   |   [Q / Esc] Lanjut";
+                    }
+                    return "[Klik Kiri] Pilih   |   [E / Esc] Tutup Menu";
                 case AppState.Placing:
                     return "[R] Putar 90°   |   [Klik Kiri] Taruh   |   [Klik Kanan] Batal";
                 default:

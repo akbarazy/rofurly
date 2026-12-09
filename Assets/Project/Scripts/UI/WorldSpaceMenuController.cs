@@ -1,6 +1,7 @@
 using System;
 using UnityEngine;
 using Rofurly.Core;
+using Rofurly.Placement;
 using Rofurly.Room;
 
 namespace Rofurly.UI
@@ -59,8 +60,14 @@ namespace Rofurly.UI
         [SerializeField] private LayerMask wallObstructionMask;
 
         [Header("Tombol Pintas Keyboard")]
-        [Tooltip("Satu-satunya tombol untuk membuka dan menutup Menu Inventory/Katalog (toggle).")]
+        [Tooltip("Tombol buka/tutup Menu Inventory saat tidak membawa Ghost Preview (default: E).")]
         [SerializeField] private KeyCode inventoryToggleKey = KeyCode.E;
+
+        [Tooltip("Tombol utama buka/tutup Menu Pause (atau menutup menu yang sedang terbuka). Default: Escape.")]
+        [SerializeField] private KeyCode pauseKey = KeyCode.Escape;
+
+        [Tooltip("Tombol alternatif buka/tutup Menu Pause saat tidak membawa Ghost Preview (default: Q).")]
+        [SerializeField] private KeyCode alternatePauseKey = KeyCode.Q;
 
         /// <summary>Panel menu yang sedang aktif terbuka saat ini.</summary>
         public WorldMenuType ActiveMenu { get; private set; } = WorldMenuType.None;
@@ -141,14 +148,21 @@ namespace Rofurly.UI
 
             AppState state = AppManager.Instance.CurrentState;
 
-            // Menu Katalog & Inventory hanya boleh dibuka saat berada di dalam kamar (Explore atau MenuOpen).
+            // Menu 3D melayang (Inventory, Katalog, Pause) hanya boleh dibuka saat TIDAK sedang membawa Ghost Preview (Explore / MenuOpen).
             if (state != AppState.Explore && state != AppState.MenuOpen)
             {
                 return;
             }
 
-            // Menu Inventory/Katalog dibuka & ditutup hanya melalui 1 tombol toggle (E).
-            if (inventoryToggleKey != KeyCode.None && Input.GetKeyDown(inventoryToggleKey))
+            // Cegah tombol E (Simpan ke Inventory) atau Q (Hapus Permanen) yang baru selesai dipakai di mode Ghost Preview
+            // langsung memicu buka Inventory atau Pause di frame yang sama.
+            if (PlacementController.Instance != null && PlacementController.Instance.LastHandledActionFrame == Time.frameCount)
+            {
+                return;
+            }
+
+            // 1. Tombol Esc: tutup menu aktif (jika sedang MenuOpen) atau buka Menu Pause (jika Explore).
+            if (pauseKey != KeyCode.None && Input.GetKeyDown(pauseKey))
             {
                 if (state == AppState.MenuOpen)
                 {
@@ -156,7 +170,37 @@ namespace Rofurly.UI
                 }
                 else
                 {
+                    OpenPause();
+                }
+
+                return;
+            }
+
+            // 2. Tombol Q: buka Menu Pause saat Explore, atau tutup Menu Pause saat Pause sedang terbuka.
+            if (alternatePauseKey != KeyCode.None && Input.GetKeyDown(alternatePauseKey))
+            {
+                if (state == AppState.Explore)
+                {
+                    OpenPause();
+                }
+                else if (ActiveMenu == WorldMenuType.Pause)
+                {
+                    CloseAllMenus();
+                }
+
+                return;
+            }
+
+            // 3. Tombol E: buka Menu Inventory saat Explore, atau tutup Katalog/Inventory saat sedang terbuka.
+            if (inventoryToggleKey != KeyCode.None && Input.GetKeyDown(inventoryToggleKey))
+            {
+                if (state == AppState.Explore)
+                {
                     OpenInventory();
+                }
+                else if (ActiveMenu == WorldMenuType.Catalog || ActiveMenu == WorldMenuType.Inventory)
+                {
+                    CloseAllMenus();
                 }
             }
         }
@@ -167,11 +211,17 @@ namespace Rofurly.UI
         /// <summary>Membuka Menu Inventory (atau menutupnya jika Inventory sedang terbuka).</summary>
         public void ToggleInventory() => ToggleMenu(WorldMenuType.Inventory);
 
+        /// <summary>Membuka Menu Pause (atau menutupnya jika Pause sedang terbuka).</summary>
+        public void TogglePause() => ToggleMenu(WorldMenuType.Pause);
+
         /// <summary>Membuka langsung Menu Katalog.</summary>
         public void OpenCatalog() => OpenMenu(WorldMenuType.Catalog);
 
         /// <summary>Membuka langsung Menu Inventory.</summary>
         public void OpenInventory() => OpenMenu(WorldMenuType.Inventory);
+
+        /// <summary>Membuka langsung Menu Pause.</summary>
+        public void OpenPause() => OpenMenu(WorldMenuType.Pause);
 
         /// <summary>
         /// Membuka menu pilihan jika belum terbuka, atau menutupnya jika menu yang sama sedang aktif.

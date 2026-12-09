@@ -81,20 +81,41 @@ namespace Rofurly.Room
         }
 
         /// <summary>
-        /// Menghapus seluruh furnitur yang ada di dalam kamar ini (dipakai fitur Reset Ruangan).
+        /// Menghitung jumlah furnitur yang saat ini terpasang di dalam kamar ini.
         /// </summary>
-        public void ClearAllFurniture()
+        public int GetPlacedFurnitureCount()
         {
             Transform container = FurnitureContainer;
             if (container == null)
             {
-                return;
+                return 0;
             }
 
+            return container.childCount;
+        }
+
+        /// <summary>
+        /// Menghapus seluruh furnitur yang ada di dalam kamar ini (dipakai fitur Reset Ruangan).
+        /// Mengembalikan jumlah objek furnitur yang dihapus.
+        /// </summary>
+        public int ClearAllFurniture()
+        {
+            Transform container = FurnitureContainer;
+            if (container == null)
+            {
+                return 0;
+            }
+
+            int removedCount = container.childCount;
             for (int i = container.childCount - 1; i >= 0; i--)
             {
-                Destroy(container.GetChild(i).gameObject);
+                Transform child = container.GetChild(i);
+                child.gameObject.SetActive(false);
+                Destroy(child.gameObject);
             }
+
+            Physics.SyncTransforms();
+            return removedCount;
         }
 
         private void OnValidate()

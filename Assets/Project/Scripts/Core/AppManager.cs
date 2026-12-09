@@ -109,6 +109,28 @@ namespace Rofurly.Core
         }
 
         /// <summary>
+        /// Mengosongkan seluruh furnitur di ruangan aktif melalui RoomManager.
+        /// Mengembalikan jumlah furnitur yang berhasil dihapus.
+        /// </summary>
+        public int ResetRoom()
+        {
+            if (Placement.PlacementController.Instance != null && Placement.PlacementController.Instance.IsPlacing)
+            {
+                Placement.PlacementController.Instance.CancelPlacement(false);
+            }
+
+            if (Room.RoomManager.Instance == null)
+            {
+                Debug.LogWarning("[AppManager] RoomManager tidak ditemukan untuk ResetRoom().", this);
+                return 0;
+            }
+
+            int removedCount = Room.RoomManager.Instance.ClearCurrentRoomFurniture();
+            Debug.Log($"[AppManager] Reset ruangan selesai ({removedCount} furnitur dihapus).");
+            return removedCount;
+        }
+
+        /// <summary>
         /// Menutup aplikasi dengan aman (bekerja baik di Unity Editor maupun hasil build .exe).
         /// </summary>
         public void QuitApplication()
