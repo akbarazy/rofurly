@@ -156,6 +156,10 @@ namespace Rofurly.Room
             }
 
             EnsureRoomContainerExists();
+            if (Placement.PlacementController.Instance != null && Placement.PlacementController.Instance.IsPlacing)
+            {
+                Placement.PlacementController.Instance.CancelPlacement(false);
+            }
             ClearSpawnedRoom();
 
             if (lobbyArea != null)
@@ -192,6 +196,11 @@ namespace Rofurly.Room
         /// </summary>
         public void ReturnToLobby()
         {
+            if (Placement.PlacementController.Instance != null && Placement.PlacementController.Instance.IsPlacing)
+            {
+                Placement.PlacementController.Instance.CancelPlacement(false);
+            }
+
             ClearSpawnedRoom();
             EnterLobbyState();
 

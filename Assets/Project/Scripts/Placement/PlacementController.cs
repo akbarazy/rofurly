@@ -412,6 +412,7 @@ namespace Rofurly.Placement
             int newQty = InventoryManager.Instance.GetQuantity(data);
 
             _relocatingFurniture = null;
+            target.transform.SetParent(null, false);
             Destroy(target.gameObject);
             CleanupGhostObject();
 

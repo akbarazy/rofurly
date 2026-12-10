@@ -111,6 +111,7 @@ namespace Rofurly.Room
             {
                 Transform child = container.GetChild(i);
                 child.gameObject.SetActive(false);
+                child.SetParent(null, false);
                 Destroy(child.gameObject);
             }
 

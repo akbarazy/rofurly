@@ -72,12 +72,26 @@ namespace Rofurly.Core
 
         private void Update()
         {
-            // Di Unity Editor, menekan tombol Esc akan melepaskan kursor secara otomatis.
-            // Kode ini membuat pengguna bisa mengklik layar Game View lagi untuk mengunci kursor kembali.
+            // Di Unity Editor maupun Build Windows, jika kursor terlepas (mis. karena Alt+Tab atau Esc di Editor),
+            // pengguna cukup klik kiri di jendela aplikasi untuk mengunci kursor kembali.
             if (ShouldLockCursor && Cursor.lockState != CursorLockMode.Locked && Input.GetMouseButtonDown(0))
             {
                 ApplyCursorState(true);
                 _lastRelockFrame = Time.frameCount;
+            }
+        }
+
+        private void OnApplicationFocus(bool hasFocus)
+        {
+            if (hasFocus && ShouldLockCursor)
+            {
+                bool wasUnlocked = Cursor.lockState != CursorLockMode.Locked;
+                ApplyCursorState(true);
+                if (wasUnlocked)
+                {
+                    // Cegah klik saat kembali dari Alt+Tab langsung memicu tombol UI / angkat furnitur.
+                    _lastRelockFrame = Time.frameCount;
+                }
             }
         }
 
