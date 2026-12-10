@@ -42,5 +42,5 @@ File ini adalah panduan langkah demi langkah untuk Anda. Kita akan mengerjakan p
 - **Target selesai:** Semua fitur utama Versi 1 berfungsi lengkap dari awal sampai akhir.
 
 ## Tahap 6 — Uji Coba Akhir & Build Aplikasi (.exe)
-- [ ] Mencoba seluruh alur dari awal sampai akhir (pilih kamar → katalog → inventory → taruh → edit → reset → keluar) untuk memastikan tidak ada *bug*.
-- [ ] Mengemas proyek menjadi aplikasi desktop Windows (`.exe`) yang bisa dijalankan langsung tanpa membuka Unity.
+- [✅] Mencoba seluruh alur dari awal sampai akhir (pilih kamar → katalog → inventory → taruh → edit → reset → keluar) untuk memastikan tidak ada *bug*.
+- [✅] Mengemas proyek menjadi aplikasi desktop Windows (`.exe`) yang bisa dijalankan langsung tanpa membuka Unity.
